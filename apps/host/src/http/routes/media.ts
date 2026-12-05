@@ -1,3 +1,4 @@
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
@@ -28,7 +29,7 @@ export function registerMediaRoutes(app: FastifyInstance, ctx: HostContext): voi
 
   app.get('/api/stream/:trackId', { config: { auth: 'public' } }, async (request, reply) => {
     const params = z.object({ trackId: z.coerce.number().int().positive() }).parse(request.params);
-    const query = z.object({ st: z.string().optional() }).parse(request.query);
+    const query = z.object({ st: z.string().optional(), transcode: z.string().optional() }).parse(request.query);
     if (!authorised(ctx, request, params.trackId, query.st)) {
       throw new HttpError(401, 'UNAUTHORIZED', 'Sign in to listen');
     }
@@ -37,6 +38,21 @@ export function registerMediaRoutes(app: FastifyInstance, ctx: HostContext): voi
     if (!track || !root) throw new HttpError(404, 'NOT_FOUND', 'Track not found');
     const file = path.join(root.path, ...track.rel_path.split('/'));
     if (!fs.existsSync(file)) throw new HttpError(404, 'NOT_FOUND', 'File is missing');
+    if (query.transcode === '1') {
+      const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+      try {
+        execFileSync(ffmpeg, ['-version'], { stdio: 'ignore' });
+      } catch {
+        throw new HttpError(501, 'NOT_AVAILABLE', 'ffmpeg is not installed. Set FFMPEG_PATH or install ffmpeg.');
+      }
+      const child = spawn(ffmpeg, ['-v', 'error', '-i', file, '-f', 'mp3', '-b:a', '320k', 'pipe:1'], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      reply.raw.on('close', () => child.kill());
+      reply.header('content-type', 'audio/mpeg');
+      reply.header('x-content-type-options', 'nosniff');
+      return reply.send(child.stdout);
+    }
     const total = fs.statSync(file).size;
     const ext = path.extname(file).slice(1).toLowerCase();
     reply.header('accept-ranges', 'bytes');

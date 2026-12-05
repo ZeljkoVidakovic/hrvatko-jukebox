@@ -113,9 +113,6 @@ export class OutputService {
   }
 
   async setMode(mode: OutputMode): Promise<void> {
-    if (mode === 'bridge') {
-      throw new HttpError(409, 'MODE_NOT_IMPLEMENTED', 'The phone speaker bridge is not switched on yet');
-    }
     this.settings.set('output_mode', mode);
     await this.player.adoptOutputMode();
     await this.broadcast();

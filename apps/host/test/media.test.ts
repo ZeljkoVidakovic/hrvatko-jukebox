@@ -107,6 +107,10 @@ describe('streaming and uploads', () => {
     const expired = app.ctx.tokens.sign(trackId, 'x', -1000).token;
     const stale = await app.inject({ method: 'GET', url: `/api/stream/${trackId}?st=${expired}` });
     expect(stale.statusCode).toBe(401);
+    const transcoded = await app.inject({ method: 'GET', url: `/api/stream/${trackId}?transcode=1`, headers: admin });
+    expect(transcoded.statusCode).toBe(200);
+    expect(transcoded.headers['content-type']).toContain('audio/mpeg');
+    expect(transcoded.rawPayload.length).toBeGreaterThan(32);
   });
 
   it('stores an upload in the guest folder and rejects junk', async () => {

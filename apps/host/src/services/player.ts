@@ -10,6 +10,7 @@ import type { SettingsService } from './settings.js';
 export class PlayerService {
   private mpv: MpvIpc | null = null;
   private queue: QueueService | null = null;
+  private bridge: { take(itemId: number, startMs: number): void } | null = null;
   private expectingStop = false;
   private fileLoaded = false;
   private currentItemId: number | null = null;
@@ -41,6 +42,10 @@ export class PlayerService {
 
   attachQueue(queue: QueueService): void {
     this.queue = queue;
+  }
+
+  attachBridge(bridge: { take(itemId: number, startMs: number): void }): void {
+    this.bridge = bridge;
   }
 
   async start(): Promise<void> {
@@ -118,9 +123,27 @@ export class PlayerService {
     };
   }
 
+  bridgeStarted(itemId: number): void {
+    const row = this.queue?.startItem(itemId);
+    if (!row) return;
+    this.currentItemId = itemId;
+    this.paused = false;
+    this.positionMs = row.position_ms || this.positionMs;
+    this.queue?.publish();
+    this.broadcastTick();
+  }
+
   async playItem(itemId: number): Promise<void> {
     if (!itemId) {
       await this.idle();
+      return;
+    }
+    if (this.settings.get('output_mode') === 'bridge') {
+      const waiting = this.queue?.byId(itemId);
+      if (!waiting) return;
+      this.currentItemId = itemId;
+      this.positionMs = waiting.position_ms || 0;
+      this.bridge?.take(itemId, this.positionMs);
       return;
     }
     const row = this.queue?.startItem(itemId);
@@ -208,6 +231,12 @@ export class PlayerService {
   }
 
   async adoptOutputMode(): Promise<void> {
+    if (this.settings.get('output_mode') === 'bridge') {
+      if (this.clientTimer) clearTimeout(this.clientTimer);
+      await this.mpv?.command(['set_property', 'pause', true]);
+      if (this.currentItemId != null) this.bridge?.take(this.currentItemId, this.positionMs);
+      return;
+    }
     if (this.settings.get('output_mode') === 'clients') {
       this.captureClock();
       await this.mpv?.command(['set_property', 'pause', true]);

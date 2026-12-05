@@ -6,6 +6,7 @@ import { openDatabase, type DB } from './db/index.js';
 import { createLogger, type Logger } from './logger.js';
 import { ensurePathDirs, resolvePaths, type AppPaths } from './paths.js';
 import { AuditLog } from './services/audit.js';
+import { BridgeService } from './services/bridge.js';
 import { AuthService } from './services/auth.js';
 import { LiveHub } from './services/hub.js';
 import { LibraryService } from './services/library.js';
@@ -40,6 +41,7 @@ export interface HostContext {
   output: OutputService;
   uploads: UploadService;
   tokens: StreamTokens;
+  bridge: BridgeService;
   hostId: string;
   version: string;
 }
@@ -94,6 +96,8 @@ export function createContext(options: BuildOptions = {}): HostContext {
   const output = new OutputService(player, settings, hub, path.join(paths.dataDir, 'tone.wav'));
   const uploads = new UploadService(library, settings, queue, hub, paths.uploadsDir);
   const tokens = new StreamTokens(settings);
+  const bridge = new BridgeService(queue, player, settings, tokens, net, hub, config.port);
+  player.attachBridge(bridge);
   return {
     db,
     paths,
@@ -110,6 +114,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
     output,
     uploads,
     tokens,
+    bridge,
     hostId,
     version: readVersion(),
   };

@@ -6,6 +6,7 @@ import { createContext, helloFrom, type BuildOptions, type HostContext } from '.
 import { errorBody } from './errors.js';
 import { registerAuth, type RouteRecord } from './hooks/auth.js';
 import { registerAdminRoutes } from './routes/admin.js';
+import { registerBridgeRoutes } from './routes/bridge.js';
 import { registerLibraryRoutes } from './routes/library.js';
 import { registerMediaRoutes } from './routes/media.js';
 import { registerPublicRoutes } from './routes/public.js';
@@ -68,6 +69,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   registerOutputRoutes(app, ctx);
   registerMediaRoutes(app, ctx);
   await registerWebsocket(app, ctx);
+  registerBridgeRoutes(app, ctx);
 
   app.addHook('onClose', async () => {
     ctx.output.stop();

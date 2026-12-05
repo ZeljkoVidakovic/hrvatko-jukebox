@@ -34,6 +34,10 @@ This build machine has JDK 21 and does not have an Android SDK (`ANDROID_HOME` i
 
 Android 17 may add a local-network permission. If the phone can open the page in Chrome but the APK cannot connect, add that permission to the manifest and ask for it at runtime.
 
+## Speaker bridge (not compiled here)
+
+`apps/android/plugins/bridge-player/` is the Capacitor plugin contract for “Use this phone as speaker”. The Java source is written. It is not wired into the Gradle project and was not compiled, because this machine has no Android SDK. On a machine with Android Studio, replace the stub with a Media3 `MediaSessionService` plus ExoPlayer, a foreground service of type `mediaPlayback`, and an OkHttp WebSocket to `/ws/bridge`. Declare `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, and `INTERNET`. The 30-minute screen-off test to a JBL 720 was not run.
+
 ## Release signing
 
 Keep the keystore outside this repo.

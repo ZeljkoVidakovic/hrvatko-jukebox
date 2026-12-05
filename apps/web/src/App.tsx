@@ -2,6 +2,7 @@ import type { HelloResponse } from '@hrvatko-jukebox/shared';
 import { parseJoinUrl } from '@hrvatko-jukebox/shared';
 import { useEffect, useState } from 'react';
 import { absoluteUrl, adminToken, api, apiBase, userToken, type LibraryRoot, type Track } from './api';
+import { BrowserBridge } from './bridge/client';
 import { forgetHost, isNativeApp, rememberHost, savedHosts } from './native';
 import { NowPlaying } from './components/NowPlaying';
 import { VirtualList } from './components/VirtualList';
@@ -351,6 +352,22 @@ function PartySettings() {
   );
 }
 
+async function speakHere(setNote: (note: string) => void): Promise<void> {
+  const bridge = new BrowserBridge();
+  try {
+    await bridge.start('This browser');
+    setNote('This browser is the speaker. Keep the screen on.');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Could not claim the speaker';
+    if (message.startsWith('Move output') && window.confirm(`${message} Move it to this browser?`)) {
+      await bridge.start('This browser', true);
+      setNote('This browser is the speaker. Keep the screen on.');
+      return;
+    }
+    setNote(message);
+  }
+}
+
 function OutputPanel() {
   const [devices, setDevices] = useState<{ name: string; description: string; handsFree: boolean }[]>([]);
   const [current, setCurrent] = useState('');
@@ -396,6 +413,27 @@ function OutputPanel() {
       >
         Play test sound
       </button>
+      <button
+        type="button"
+        className="self-start rounded-lg bg-stone-800 px-3 py-2 text-sm"
+        onClick={() => void speakHere(setNote)}
+      >
+        Use this device as speaker
+      </button>
+      <button
+        type="button"
+        className="self-start rounded-lg bg-stone-800 px-3 py-2 text-sm"
+        onClick={() =>
+          void api('/api/admin/bridge/release', { method: 'POST', body: '{}' }).then(() =>
+            setNote('This device stopped being the speaker'),
+          )
+        }
+      >
+        Stop being speaker
+      </button>
+      <p className="text-sm text-amber-100/70">
+        A browser tab is best effort. Keep this screen on. The Android app keeps playing with the screen off.
+      </p>
       <p className="text-sm text-amber-100/70">{note}</p>
     </section>
   );
