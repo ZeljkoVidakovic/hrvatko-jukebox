@@ -1,0 +1,39 @@
+{
+  "name": "@hrvatko-jukebox/host",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "reset-admin": "tsx src/reset-admin.ts",
+    "fixtures": "tsx ../../scripts/gen-fixtures.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "11.4.3",
+    "@fastify/helmet": "13.2.1",
+    "@fastify/multipart": "10.1.9",
+    "@fastify/static": "11.0.0",
+    "@fastify/websocket": "11.3.8",
+    "@hrvatko-jukebox/shared": "workspace:*",
+    "better-sqlite3": "13.2.0",
+    "bonjour-service": "1.4.4",
+    "chokidar": "6.0.0",
+    "fastify": "5.12.8",
+    "music-metadata": "13.0.5",
+    "qrcode": "1.5.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/qrcode": "1.5.6",
+    "@types/ws": "8.18.2",
+    "tsx": "4.23.15",
+    "@types/node": "26.6.11",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2",
+    "ws": "8.23.1"
+  }
+}

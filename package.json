@@ -1,0 +1,35 @@
+{
+  "name": "hrvatko-jukebox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.4",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @hrvatko-jukebox/shared build && concurrently -n host,web -c blue,magenta \"pnpm --filter @hrvatko-jukebox/host dev\" \"pnpm --filter @hrvatko-jukebox/web dev\"",
+    "build": "pnpm -r --if-present build",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm --filter @hrvatko-jukebox/shared build && pnpm -r --if-present test",
+    "reset-admin": "pnpm --filter @hrvatko-jukebox/host reset-admin",
+    "android:sync": "pnpm --filter @hrvatko-jukebox/web build && pnpm --filter @hrvatko-jukebox/android sync",
+    "android:debug": "pnpm android:sync && pnpm --filter @hrvatko-jukebox/android debug",
+    "fixtures": "pnpm --filter @hrvatko-jukebox/host fixtures"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["better-sqlite3", "esbuild"]
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "concurrently": "10.1.0",
+    "eslint": "10.16.0",
+    "eslint-config-prettier": "10.1.9",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

@@ -1,0 +1,22 @@
+# Hrvatko Jukebox
+
+A LAN jukebox for one Windows 11 PC. Phones join with a QR code. Nothing is stored in the cloud, and there is no default admin password.
+
+## Develop
+
+Node.js 24 and pnpm 10.
+
+```bash
+pnpm install
+pnpm dev
+```
+
+The host listens on port 8787. The web app runs on port 5173 and proxies `/api` and `/ws` to the host.
+
+TypeScript is 6.0.3. npm's newest compiler is 7.0.2, and typescript-eslint 8.74 rejects 7.x (`>=4.8.4 <6.1.0`).
+
+On Windows the data directory is `%APPDATA%\HrvatkoJukebox` and uploads go to `%USERPROFILE%\Music\HrvatkoJukebox\Uploads`. On Linux those are `$XDG_DATA_HOME/HrvatkoJukebox` (or `~/.local/share/HrvatkoJukebox`) and `~/Music/HrvatkoJukebox/Uploads`. `HJ_DATA_DIR` and `HJ_UPLOADS_DIR` override both.
+
+Playback needs `mpv` on `PATH` or `MPV_PATH`. From the bridge and radio work onward, `ffmpeg` or `FFMPEG_PATH` is also used.
+
+`pnpm reset-admin` clears the admin password. Open `http://localhost:8787` on the host computer to choose a new one.

@@ -1,0 +1,5 @@
+app/
+docs/PLAN.md
+pnpm-lock.yaml
+apps/android/android/
+*.sql
