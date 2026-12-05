@@ -1,7 +1,9 @@
 import type { HelloResponse } from '@hrvatko-jukebox/shared';
 import { useEffect, useState } from 'react';
 import { api, type LibraryRoot, type Track } from './api';
+import { NowPlaying } from './components/NowPlaying';
 import { VirtualList } from './components/VirtualList';
+import { useJukebox } from './state/store';
 
 type Tab = 'library' | 'folders' | 'admin';
 
@@ -9,12 +11,14 @@ export function App() {
   const [tab, setTab] = useState<Tab>('library');
   const [hello, setHello] = useState<HelloResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const connect = useJukebox((state) => state.connect);
 
   useEffect(() => {
+    connect();
     api<HelloResponse>('/api/hello')
       .then(setHello)
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Host unreachable'));
-  }, []);
+  }, [connect]);
 
   return (
     <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 py-6">
@@ -42,6 +46,7 @@ export function App() {
       {tab === 'library' ? <LibrarySearch /> : null}
       {tab === 'folders' ? <Folders /> : null}
       {tab === 'admin' ? <AdminLibrary /> : null}
+      <NowPlaying />
     </div>
   );
 }
@@ -91,17 +96,36 @@ function LibrarySearch() {
         render={(track) => (
           <div className="flex h-full items-center gap-3">
             <Art hash={track.artHash} />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="truncate font-medium">{track.title}</p>
               <p className="truncate text-sm text-amber-100/70">
                 {track.artist || 'Unknown artist'}
                 {track.album ? ` · ${track.album}` : ''}
               </p>
             </div>
+            <AddButton trackId={track.id} />
           </div>
         )}
       />
     </section>
+  );
+}
+
+function AddButton({ trackId }: { trackId: number }) {
+  const add = useJukebox((state) => state.add);
+  const [note, setNote] = useState('');
+  return (
+    <button
+      type="button"
+      className="rounded-full bg-amber-500/90 px-3 py-1 text-sm font-medium text-stone-950"
+      onClick={() =>
+        void add(trackId)
+          .then(() => setNote('Added'))
+          .catch((err: unknown) => setNote(err instanceof Error ? err.message : 'Could not add'))
+      }
+    >
+      {note || 'Add'}
+    </button>
   );
 }
 

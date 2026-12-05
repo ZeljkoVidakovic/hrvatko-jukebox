@@ -5,7 +5,10 @@ import { loadConfig, type AppConfig } from './config.js';
 import { openDatabase, type DB } from './db/index.js';
 import { createLogger, type Logger } from './logger.js';
 import { ensurePathDirs, resolvePaths, type AppPaths } from './paths.js';
+import { LiveHub } from './services/hub.js';
 import { LibraryService } from './services/library.js';
+import { PlayerService } from './services/player.js';
+import { QueueService } from './services/queue.js';
 import { SettingsService } from './services/settings.js';
 
 export interface BuildOptions {
@@ -22,6 +25,9 @@ export interface HostContext {
   log: Logger;
   settings: SettingsService;
   library: LibraryService;
+  queue: QueueService;
+  player: PlayerService;
+  hub: LiveHub;
   hostId: string;
   version: string;
 }
@@ -59,7 +65,18 @@ export function createContext(options: BuildOptions = {}): HostContext {
   const hostId = settings.ensureHostId(legacyId);
   const library = new LibraryService(db, paths.artDir, log, config.disableWatch || env.HJ_DISABLE_WATCH === '1');
   library.watchAll();
-  return { db, paths, config, log, settings, library, hostId, version: readVersion() };
+  const hub = new LiveHub();
+  const queue = new QueueService(db, settings, library, hub);
+  const player = new PlayerService(hub, settings, log, {
+    ipcPath: paths.mpvSocket,
+    playerBin: config.playerBin,
+    mpvPath: config.mpvPath,
+    logFile: path.join(paths.logsDir, 'mpv.log'),
+    disabled: env.HJ_DISABLE_PLAYER === '1',
+  });
+  queue.attachPlayer(player);
+  player.attachQueue(queue);
+  return { db, paths, config, log, settings, library, queue, player, hub, hostId, version: readVersion() };
 }
 
 export function helloFrom(ctx: HostContext) {

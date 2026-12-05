@@ -4,6 +4,9 @@ import { createContext, helloFrom, type BuildOptions, type HostContext } from '.
 import { errorBody } from './errors.js';
 import { registerAuth } from './hooks/auth.js';
 import { registerLibraryRoutes } from './routes/library.js';
+import { registerPlayerRoutes } from './routes/player.js';
+import { registerQueueRoutes } from './routes/queue.js';
+import { registerWebsocket } from './ws.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -15,6 +18,7 @@ export type { BuildOptions };
 
 export async function buildServer(options: BuildOptions = {}): Promise<FastifyInstance> {
   const ctx = createContext(options);
+  await ctx.player.start();
   const app = Fastify({ logger: false });
   app.decorate('ctx', ctx);
   registerAuth(app);
@@ -28,9 +32,13 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   app.get('/api/hello', { config: { auth: 'public' } }, async () => helloResponseSchema.parse(helloFrom(ctx)));
   app.get('/api/health', { config: { auth: 'public' } }, async () => ({ ok: true }));
   registerLibraryRoutes(app, ctx);
+  registerQueueRoutes(app, ctx);
+  registerPlayerRoutes(app, ctx);
+  await registerWebsocket(app, ctx);
 
   app.addHook('onClose', async () => {
     ctx.library.close();
+    await ctx.player.stop();
     ctx.db.close();
   });
 

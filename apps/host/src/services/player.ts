@@ -1,0 +1,254 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { PlaybackView } from '@hrvatko-jukebox/shared';
+import type { Logger } from '../logger.js';
+import type { LiveHub } from './hub.js';
+import { MpvIpc, type MpvEvent } from './mpv-ipc.js';
+import type { QueueService } from './queue.js';
+import type { SettingsService } from './settings.js';
+
+export class PlayerService {
+  private mpv: MpvIpc | null = null;
+  private queue: QueueService | null = null;
+  private expectingStop = false;
+  private fileLoaded = false;
+  private currentItemId: number | null = null;
+  private positionMs = 0;
+  private durationMs: number | null = null;
+  private paused = false;
+  private started = false;
+  private lastSaved = 0;
+  private tickTimer: NodeJS.Timeout | null = null;
+  private respawnTimer: NodeJS.Timeout | null = null;
+  available = false;
+
+  constructor(
+    private readonly hub: LiveHub,
+    private readonly settings: SettingsService,
+    private readonly log: Logger,
+    private readonly opts: {
+      ipcPath: string;
+      playerBin: string | null;
+      mpvPath: string;
+      logFile: string;
+      disabled: boolean;
+    },
+  ) {}
+
+  attachQueue(queue: QueueService): void {
+    this.queue = queue;
+  }
+
+  async start(): Promise<void> {
+    if (this.opts.disabled || this.started) return;
+    this.started = true;
+    fs.mkdirSync(path.dirname(this.opts.logFile), { recursive: true });
+    await this.spawn();
+    const playing = this.queue?.current();
+    if (playing) {
+      this.currentItemId = playing.id;
+      this.positionMs = playing.position_ms;
+      await this.loadItem(playing.id, playing.position_ms);
+    }
+    this.tickTimer = setInterval(() => this.broadcastTick(), 1000);
+  }
+
+  private async spawn(): Promise<void> {
+    const mpv = new MpvIpc(
+      this.opts.ipcPath,
+      this.log,
+      this.opts.playerBin,
+      this.opts.mpvPath,
+      this.opts.logFile,
+      this.settings.get('volume'),
+    );
+    const ok = await mpv.start();
+    this.mpv = mpv;
+    this.available = ok;
+    if (!ok) return;
+    mpv.events.addEventListener('message', (event) => {
+      const detail = (event as CustomEvent<MpvEvent>).detail;
+      void this.onMessage(detail);
+    });
+    mpv.events.addEventListener('exit', () => {
+      this.available = false;
+      if (this.respawnTimer) return;
+      this.respawnTimer = setTimeout(() => {
+        this.respawnTimer = null;
+        void this.recover();
+      }, 400);
+    });
+  }
+
+  private async recover(): Promise<void> {
+    this.log.warn('player exited; restarting');
+    await this.spawn();
+    if (this.currentItemId != null) await this.loadItem(this.currentItemId, this.positionMs);
+  }
+
+  async stop(): Promise<void> {
+    if (this.tickTimer) clearInterval(this.tickTimer);
+    if (this.respawnTimer) clearTimeout(this.respawnTimer);
+    await this.mpv?.stop();
+    this.mpv = null;
+  }
+
+  pid(): number | null {
+    return this.mpv?.pid ?? null;
+  }
+
+  view(): PlaybackView {
+    return {
+      itemId: this.currentItemId,
+      trackId: this.queue?.current()?.track_id ?? this.queue?.byId(this.currentItemId ?? -1)?.track_id ?? null,
+      positionMs: Math.round(this.positionMs),
+      durationMs: this.durationMs,
+      state: this.currentItemId == null ? 'idle' : this.paused ? 'paused' : 'playing',
+      serverTimeMs: Date.now(),
+      volume: this.settings.get('volume'),
+    };
+  }
+
+  async playItem(itemId: number): Promise<void> {
+    if (!itemId) {
+      await this.idle();
+      return;
+    }
+    const row = this.queue?.startItem(itemId);
+    if (!row) return;
+    this.currentItemId = itemId;
+    this.positionMs = row.position_ms || 0;
+    this.paused = false;
+    await this.loadItem(itemId, this.positionMs);
+    this.queue?.publish();
+    this.broadcastTick();
+  }
+
+  async idle(): Promise<void> {
+    this.currentItemId = null;
+    this.positionMs = 0;
+    this.durationMs = null;
+    this.paused = false;
+    if (this.available) {
+      try {
+        this.expectingStop = true;
+        await this.mpv?.command(['stop']);
+      } catch {
+        /* idle already */
+      }
+    }
+    this.broadcastTick();
+  }
+
+  private async loadItem(itemId: number, startMs: number): Promise<void> {
+    const row = this.queue?.byId(itemId);
+    if (!row || !this.queue) return;
+    const resolved = this.queue.trackFile(itemId);
+    if (!resolved || !fs.existsSync(resolved.file)) {
+      this.queue.markMissing(row.track_id);
+      this.queue.markPlayed(itemId, false);
+      this.currentItemId = null;
+      this.fileLoaded = false;
+      this.queue.publish();
+      const next = this.queue.nextQueuedId();
+      if (next) await this.playItem(next);
+      else await this.idle();
+      return;
+    }
+    this.durationMs = resolved.durationMs;
+    if (!this.available || !this.mpv) return;
+    this.expectingStop = this.fileLoaded;
+    try {
+      await this.mpv.command(['loadfile', resolved.file, 'replace']);
+      this.fileLoaded = true;
+      if (startMs > 500) await this.mpv.command(['seek', startMs / 1000, 'absolute']);
+    } catch (error) {
+      this.log.warn('loadfile failed', error);
+      this.fileLoaded = false;
+      this.queue.markPlayed(itemId, false);
+      this.currentItemId = null;
+      const next = this.queue.nextQueuedId();
+      if (next) await this.playItem(next);
+    }
+  }
+
+  async pause(): Promise<void> {
+    this.paused = true;
+    await this.mpv?.command(['set_property', 'pause', true]);
+    this.broadcastTick();
+  }
+
+  async resume(): Promise<void> {
+    if (this.currentItemId == null) {
+      const next = this.queue?.nextQueuedId();
+      if (next) await this.playItem(next);
+      return;
+    }
+    this.paused = false;
+    await this.mpv?.command(['set_property', 'pause', false]);
+    this.broadcastTick();
+  }
+
+  async next(): Promise<void> {
+    if (this.currentItemId != null) this.queue?.markPlayed(this.currentItemId, false);
+    const next = this.queue?.nextQueuedId();
+    if (next) await this.playItem(next);
+    else await this.idle();
+    this.queue?.publish();
+  }
+
+  async seek(positionMs: number): Promise<void> {
+    this.positionMs = positionMs;
+    if (this.currentItemId != null) this.queue?.savePosition(this.currentItemId, positionMs);
+    if (this.available) await this.mpv?.command(['seek', positionMs / 1000, 'absolute']);
+    this.broadcastTick();
+  }
+
+  async setVolume(volume: number): Promise<void> {
+    const clamped = Math.max(0, Math.min(100, volume));
+    this.settings.set('volume', clamped);
+    if (this.available) await this.mpv?.command(['set_property', 'volume', clamped]);
+    this.broadcastTick();
+  }
+
+  private async onMessage(message: MpvEvent): Promise<void> {
+    if (message.event === 'end-file') {
+      if (message.reason === 'stop' && this.expectingStop) {
+        this.expectingStop = false;
+        return;
+      }
+      if (message.reason === 'quit') return;
+      const itemId = this.currentItemId;
+      if (itemId == null || !this.queue) return;
+      const completed = message.reason === 'eof';
+      this.fileLoaded = false;
+      this.queue.markPlayed(itemId, completed);
+      this.currentItemId = null;
+      const next = this.queue.nextQueuedId();
+      if (next) await this.playItem(next);
+      else {
+        await this.idle();
+        this.queue.publish();
+      }
+      return;
+    }
+    if (message.event === 'property-change' && message.name === 'time-pos' && typeof message.data === 'number') {
+      this.positionMs = message.data * 1000;
+      const now = Date.now();
+      if (this.currentItemId != null && now - this.lastSaved > 5000) {
+        this.lastSaved = now;
+        this.queue?.savePosition(this.currentItemId, this.positionMs);
+      }
+    }
+    if (message.event === 'property-change' && message.name === 'duration' && typeof message.data === 'number') {
+      this.durationMs = Math.round(message.data * 1000);
+    }
+    if (message.event === 'property-change' && message.name === 'pause') {
+      this.paused = Boolean(message.data);
+    }
+  }
+
+  private broadcastTick(): void {
+    this.hub.broadcast({ type: 'playback.tick', ...this.view() });
+  }
+}

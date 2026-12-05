@@ -13,7 +13,7 @@ export const SETTING_DEFAULTS = {
   output_device_name: 'auto',
   output_device_desc: 'Autoselect device',
   output_mode: 'host',
-  volume: 80,
+  volume: 80 as number,
   on_bridge_lost: 'pause',
   bridge_lost_timeout_s: 60,
   bridge_resume_window_min: 10,
