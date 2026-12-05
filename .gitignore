@@ -17,3 +17,5 @@ apps/android/android/app/src/main/assets/public/
 apps/android/android/app/src/main/assets/capacitor.config.json
 *.jks
 .tools/
+packaging/windows/staging/
+packaging/windows/output/

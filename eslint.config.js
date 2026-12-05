@@ -9,6 +9,8 @@ export default tseslint.config(
       '**/node_modules/**',
       '**/coverage/**',
       'apps/android/android/**',
+      'packaging/windows/staging/**',
+      'packaging/windows/output/**',
       'app/**',
       'build/**',
       '.gradle/**',
@@ -20,7 +22,11 @@ export default tseslint.config(
   {
     files: ['scripts/**/*.mjs'],
     languageOptions: {
-      globals: { process: 'readonly' },
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        Set: 'readonly',
+      },
     },
   },
   {

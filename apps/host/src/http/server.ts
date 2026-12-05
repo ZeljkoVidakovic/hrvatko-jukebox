@@ -1,8 +1,14 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
 import { helloResponseSchema } from '@hrvatko-jukebox/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { createContext, helloFrom, type BuildOptions, type HostContext } from '../context.js';
+import { acquireInstanceLock } from '../instance-lock.js';
+import { choosePort } from '../listen.js';
+import { startTray, type TrayController } from '../tray.js';
 import { errorBody } from './errors.js';
 import { registerAuth, type RouteRecord } from './hooks/auth.js';
 import { registerAdminRoutes } from './routes/admin.js';
@@ -81,12 +87,78 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     ctx.db.close();
   });
 
+  if (runningFromBuild() && ctx.paths.webDist) {
+    const root = ctx.paths.webDist;
+    await app.register(fastifyStatic, { root });
+    app.setNotFoundHandler((request, reply) => {
+      const url = request.url.split('?')[0] ?? '';
+      if (url.startsWith('/api') || url.startsWith('/ws')) {
+        return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+      }
+      return reply.sendFile('index.html');
+    });
+  }
+
   return app;
+}
+
+function runningFromBuild(): boolean {
+  return fileURLToPath(import.meta.url).includes(`${path.sep}dist${path.sep}`);
 }
 
 export async function start(): Promise<void> {
   const app = await buildServer();
-  const { config } = app.ctx;
-  await app.listen({ port: config.port, host: config.host });
-  app.ctx.log.info(`Hrvatko Jukebox listening on http://${config.host}:${config.port}`);
+  const { config, settings, log, paths, net } = app.ctx;
+  const lock = acquireInstanceLock(paths.dataDir);
+  if (!lock.ok) {
+    log.error(`Hrvatko Jukebox is already running (pid ${lock.pid})`);
+    process.exit(1);
+  }
+
+  const explicit = Boolean(process.env.HJ_PORT || process.env.PORT);
+  const saved = settings.get('listen_port');
+  const preferred = explicit ? config.port : saved || config.port;
+  let tray: TrayController | null = null;
+  let shuttingDown = false;
+
+  const shutdown = async (code = 0): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    tray?.stop();
+    try {
+      await app.close();
+    } catch (error) {
+      log.error('shutdown failed', error);
+    }
+    lock.release();
+    process.exit(code);
+  };
+
+  try {
+    const port = await choosePort(async (candidate) => {
+      await app.listen({ port: candidate, host: config.host });
+    }, preferred, 20);
+    settings.set('listen_port', port);
+    net.setPort(port);
+    const scheme = 'http';
+    log.info(`Hrvatko Jukebox listening on ${scheme}://${config.host}:${port}`);
+    tray = await startTray({
+      disabled: config.disableTray,
+      port,
+      dataDir: paths.dataDir,
+      log,
+      onQuit: () => {
+        void shutdown(0);
+      },
+    });
+    process.on('SIGINT', () => {
+      void shutdown(0);
+    });
+    process.on('SIGTERM', () => {
+      void shutdown(0);
+    });
+  } catch (error) {
+    lock.release();
+    throw error;
+  }
 }

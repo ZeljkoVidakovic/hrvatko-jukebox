@@ -20,3 +20,7 @@ On Windows the data directory is `%APPDATA%\HrvatkoJukebox` and uploads go to `%
 Playback needs `mpv` on `PATH` or `MPV_PATH`. From the bridge and radio work onward, `ffmpeg` or `FFMPEG_PATH` is also used.
 
 `pnpm reset-admin` clears the admin password. Open `http://localhost:8787` on the host computer to choose a new one.
+
+## Windows installer
+
+`pnpm package:win` builds the host and the web app and stages `packaging/windows/staging/HrvatkoJukebox`. On Windows it also downloads portable Node, mpv, and ffmpeg after checking each publisher's checksum file. On Linux it does **not** produce `HrvatkoJukebox-Setup-*.exe`. The Inno Setup script, firewall rules, tray, and troubleshooting are in [docs/INSTALL_WINDOWS.md](docs/INSTALL_WINDOWS.md). The installer was not compiled or run in this checkout.

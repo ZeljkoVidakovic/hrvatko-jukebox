@@ -38,8 +38,12 @@ export function listLanCandidates(): LanCandidate[] {
 export class NetService {
   constructor(
     private readonly settings: SettingsService,
-    private readonly port: number,
+    private port: number,
   ) {}
+
+  setPort(port: number): void {
+    this.port = port;
+  }
 
   candidates(): LanCandidate[] {
     return listLanCandidates();

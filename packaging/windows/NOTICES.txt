@@ -1,0 +1,30 @@
+Hrvatko Jukebox
+Third-party notices for the Windows package
+
+The fetch scripts copy license files out of the archives when those files are present.
+They do not invent checksums. Each download is checked against the publisher's checksum file and is refused if that file cannot be read.
+
+Node.js
+  Version pin: v24.23.0 win-x64
+  License: MIT
+  Source: https://github.com/nodejs/node
+  Checksums: https://nodejs.org/dist/v24.23.0/SHASUMS256.txt
+
+mpv
+  Pin: zhongfly mpv-x86_64-20261205-git-fada47d158.7z
+  License: GNU GPL v2 or later for this Windows build (FFmpeg is included; some mpv components are LGPL)
+  Source: https://github.com/mpv-player/mpv
+  Build: https://github.com/zhongfly/mpv-winbuild/releases/tag/2026-12-05-fada47d158
+  Checksums: sha256.txt on that release
+
+FFmpeg
+  Pin: BtbN ffmpeg-n8.1.4-3-gdda796fddf-win64-gpl-8.1.zip
+  License: GNU GPL (this zip is the GPL build, not the LGPL zip)
+  Source: https://ffmpeg.org and https://github.com/FFmpeg/FFmpeg
+  Build: https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-12-05-12-43
+  Checksums: checksums.sha256 on that release
+
+systray2
+  License: MIT
+  Source: https://github.com/felixhao28/node-systray
+  Used only on Windows for the tray menu. It is an optional dependency so a Linux install does not require it.
