@@ -9,6 +9,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@capacitor-mlkit/barcode-scanning": "8.2.2",
+    "@capacitor/core": "9.1.0",
+    "@capacitor/preferences": "9.0.2",
     "@hrvatko-jukebox/shared": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1",

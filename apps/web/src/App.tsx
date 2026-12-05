@@ -1,6 +1,8 @@
 import type { HelloResponse } from '@hrvatko-jukebox/shared';
+import { parseJoinUrl } from '@hrvatko-jukebox/shared';
 import { useEffect, useState } from 'react';
-import { adminToken, api, userToken, type LibraryRoot, type Track } from './api';
+import { absoluteUrl, adminToken, api, apiBase, userToken, type LibraryRoot, type Track } from './api';
+import { forgetHost, isNativeApp, rememberHost, savedHosts } from './native';
 import { NowPlaying } from './components/NowPlaying';
 import { VirtualList } from './components/VirtualList';
 import { useJukebox } from './state/store';
@@ -25,6 +27,9 @@ export function App() {
     if (joined && !hello?.setupRequired) connect();
   }, [connect, joined, hello]);
 
+  if (isNativeApp() && !apiBase()) {
+    return <Welcome onReady={() => window.location.reload()} />;
+  }
   if (!hello) {
     return <p className="p-6 text-amber-100">{error ?? 'Connecting…'}</p>;
   }
@@ -44,6 +49,14 @@ export function App() {
         </div>
         <p className="text-right text-xs text-amber-50/70">
           {error ? error : hello ? `${hello.name} · ${hello.version}` : 'Connecting…'}
+          {isNativeApp() ? (
+            <>
+              <br />
+              <button type="button" className="underline" onClick={() => { forgetHost(); window.location.reload(); }}>
+                Forget host
+              </button>
+            </>
+          ) : null}
         </p>
       </header>
       <nav className="mb-4 flex gap-2">
@@ -154,7 +167,7 @@ function Uploads() {
               const headers = new Headers();
               const token = localStorage.getItem('hj.userToken');
               if (token) headers.set('authorization', `Bearer ${token}`);
-              const res = await fetch('/api/uploads', { method: 'POST', body, headers });
+              const res = await fetch(absoluteUrl('/api/uploads'), { method: 'POST', body, headers });
               if (!res.ok) {
                 setNote(`${file.name} was not accepted`);
                 return;
@@ -207,7 +220,7 @@ function AddButton({ trackId }: { trackId: number }) {
 
 function Art({ hash }: { hash: string | null }) {
   if (!hash) return <div className="h-10 w-10 shrink-0 rounded bg-amber-950" />;
-  return <img alt="" src={`/api/art/${hash}`} className="h-10 w-10 shrink-0 rounded object-cover" />;
+  return <img alt="" src={absoluteUrl(`/api/art/${hash}`)} className="h-10 w-10 shrink-0 rounded object-cover" />;
 }
 
 function Folders() {
@@ -503,6 +516,88 @@ function AdminLibrary() {
         ))}
       </ul>
     </section>
+  );
+}
+
+function Welcome({ onReady }: { onReady: () => void }) {
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const hosts = savedHosts();
+
+  async function useTarget(raw: string) {
+    const target = parseJoinUrl(raw);
+    if (!target) {
+      setError('That is not a jukebox join link');
+      return;
+    }
+    const hello = await fetch(`${target.apiBase}/api/hello`);
+    if (!hello.ok) {
+      setError('Could not reach that computer');
+      return;
+    }
+    const body = (await hello.json()) as HelloResponse;
+    if (body.hostId !== target.hostId) {
+      setError('This code is for a different jukebox');
+      return;
+    }
+    rememberHost({ hostId: body.hostId, apiBase: target.apiBase, name: body.name, joinToken: target.joinToken });
+    sessionStorage.setItem('hj.joinToken', target.joinToken);
+    onReady();
+  }
+
+  return (
+    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
+      <h1 className="text-3xl font-semibold text-amber-100">Hrvatko Jukebox</h1>
+      <button
+        type="button"
+        className="rounded-xl bg-amber-500 px-4 py-3 font-medium text-stone-950"
+        onClick={() => {
+          void import('@capacitor-mlkit/barcode-scanning')
+            .then(({ BarcodeScanner }) => BarcodeScanner.scan())
+            .then((result) => {
+              const code = result.barcodes[0];
+              const value = code?.rawValue || code?.displayValue;
+              if (!value) {
+                setError('No code found');
+                return;
+              }
+              return useTarget(value);
+            })
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Camera unavailable'));
+        }}
+      >
+        Scan QR
+      </button>
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void useTarget(url).catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not connect'));
+        }}
+      >
+        <input
+          className="rounded-xl bg-stone-900 px-3 py-3"
+          placeholder="http://192.168.1.20:8787/join?t=…&h=…"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+        />
+        <button type="submit" className="rounded-xl bg-stone-800 px-4 py-3">
+          Use this link
+        </button>
+      </form>
+      {hosts.length > 0 ? (
+        <ul className="flex flex-col gap-2 text-sm">
+          {hosts.map((host) => (
+            <li key={host.hostId}>
+              <button type="button" className="underline" onClick={() => void useTarget(`${host.apiBase}/join?t=${host.joinToken}&h=${host.hostId}`)}>
+                {host.name} · {host.apiBase}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {error ? <p className="text-sm text-red-200">{error}</p> : null}
+    </main>
   );
 }
 

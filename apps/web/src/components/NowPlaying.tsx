@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { absoluteUrl, api } from '../api';
 import { useJukebox } from '../state/store';
 
 export function NowPlaying() {
@@ -26,7 +26,7 @@ export function NowPlaying() {
     void api<{ token: string }>(`/api/stream-token/${trackId}`)
       .then((signed) => {
         if (cancelled) return;
-        const next = `/api/stream/${trackId}?st=${signed.token}`;
+        const next = absoluteUrl(`/api/stream/${trackId}?st=${signed.token}`);
         if (!element.src.endsWith(signed.token)) {
           element.src = next;
           void element.play().catch(() => undefined);
@@ -50,7 +50,7 @@ export function NowPlaying() {
     <section className="sticky bottom-0 mt-6 rounded-2xl border border-amber-200/20 bg-stone-950/95 p-4 backdrop-blur">
       <div className="flex items-center gap-3">
         {track?.artHash ? (
-          <img alt="" src={`/api/art/${track.artHash}`} className="h-14 w-14 rounded-lg object-cover" />
+          <img alt="" src={absoluteUrl(`/api/art/${track.artHash}`)} className="h-14 w-14 rounded-lg object-cover" />
         ) : (
           <div className="h-14 w-14 rounded-lg bg-amber-950" />
         )}

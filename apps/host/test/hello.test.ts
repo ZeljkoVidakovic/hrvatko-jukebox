@@ -31,6 +31,12 @@ describe('GET /api/hello', () => {
     const again = await buildServer({ dataDir: dir, quiet: true });
     const res2 = await again.inject({ method: 'GET', url: '/api/hello' });
     expect(res2.json().hostId).toBe(body.hostId);
+    const apk = await again.inject({
+      method: 'GET',
+      url: '/api/hello',
+      headers: { origin: 'capacitor://localhost' },
+    });
+    expect(apk.headers['access-control-allow-origin']).toBe('capacitor://localhost');
     await again.close();
   });
 });

@@ -1,6 +1,6 @@
 import type { PlaybackView, QueueItemView, QuotaView } from '@hrvatko-jukebox/shared';
 import { create } from 'zustand';
-import { adminToken, api, userToken } from '../api';
+import { adminToken, api, apiBase, userToken } from '../api';
 
 interface JukeboxState {
   rev: number;
@@ -32,8 +32,10 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
   quota: null,
   connect: () => {
     if (socket && socket.readyState <= 1) return;
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    socket = new WebSocket(`${proto}://${location.host}/ws`);
+    const base = apiBase();
+    const target = base ? new URL(base) : new URL(location.href);
+    const proto = target.protocol === 'https:' ? 'wss' : 'ws';
+    socket = new WebSocket(`${proto}://${target.host}/ws`);
     socket.onopen = () => {
       set({ connected: true, isAdmin: Boolean(adminToken()) });
       socket?.send(

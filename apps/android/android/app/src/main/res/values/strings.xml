@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Hrvatko Jukebox</string>
+    <string name="title_activity_main">Hrvatko Jukebox</string>
+    <string name="package_name">com.hrvatko.jukebox</string>
+    <string name="custom_url_scheme">com.hrvatko.jukebox</string>
+</resources>

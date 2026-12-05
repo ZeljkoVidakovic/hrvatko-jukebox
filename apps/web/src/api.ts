@@ -1,3 +1,12 @@
+export function apiBase(): string {
+  return (localStorage.getItem('hj.apiBase') ?? '').replace(/\/$/, '');
+}
+
+export function absoluteUrl(path: string): string {
+  if (/^https?:\/\//.test(path)) return path;
+  return `${apiBase()}${path}`;
+}
+
 export function userToken(): string | null {
   return localStorage.getItem('hj.userToken');
 }
@@ -13,7 +22,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const admin = adminToken();
   if (user && !headers.has('authorization')) headers.set('authorization', `Bearer ${user}`);
   if (admin) headers.set('x-admin-token', admin);
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(absoluteUrl(path), { ...init, headers });
   const text = await res.text();
   const body: unknown = text ? JSON.parse(text) : {};
   if (!res.ok) {

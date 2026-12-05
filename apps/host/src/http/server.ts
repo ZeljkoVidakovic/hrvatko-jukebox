@@ -1,3 +1,4 @@
+import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { helloResponseSchema } from '@hrvatko-jukebox/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -27,6 +28,10 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   await ctx.output.restore();
   ctx.output.start();
   const app = Fastify({ logger: false });
+  await app.register(cors, {
+    origin: ['capacitor://localhost', 'http://localhost', 'https://localhost'],
+    allowedHeaders: ['content-type', 'authorization', 'x-admin-token', 'x-user-token'],
+  });
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
     const params = new URLSearchParams(String(body));
