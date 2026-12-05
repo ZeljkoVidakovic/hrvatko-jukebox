@@ -1,6 +1,18 @@
+export function userToken(): string | null {
+  return localStorage.getItem('hj.userToken');
+}
+
+export function adminToken(): string | null {
+  return localStorage.getItem('hj.adminToken');
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
+  const user = userToken();
+  const admin = adminToken();
+  if (user && !headers.has('authorization')) headers.set('authorization', `Bearer ${user}`);
+  if (admin) headers.set('x-admin-token', admin);
   const res = await fetch(path, { ...init, headers });
   const text = await res.text();
   const body: unknown = text ? JSON.parse(text) : {};

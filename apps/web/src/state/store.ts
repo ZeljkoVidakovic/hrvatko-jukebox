@@ -1,6 +1,6 @@
 import type { PlaybackView, QueueItemView } from '@hrvatko-jukebox/shared';
 import { create } from 'zustand';
-import { api } from '../api';
+import { adminToken, api, userToken } from '../api';
 
 interface JukeboxState {
   rev: number;
@@ -8,7 +8,9 @@ interface JukeboxState {
   nowPlaying: QueueItemView | null;
   playback: PlaybackView | null;
   connected: boolean;
+  isAdmin: boolean;
   connect: () => void;
+  reconnect: () => void;
   add: (trackId: number) => Promise<void>;
   pause: () => Promise<void>;
   resume: () => Promise<void>;
@@ -25,11 +27,17 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
   nowPlaying: null,
   playback: null,
   connected: false,
+  isAdmin: Boolean(adminToken()),
   connect: () => {
     if (socket && socket.readyState <= 1) return;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     socket = new WebSocket(`${proto}://${location.host}/ws`);
-    socket.onopen = () => set({ connected: true });
+    socket.onopen = () => {
+      set({ connected: true, isAdmin: Boolean(adminToken()) });
+      socket?.send(
+        JSON.stringify({ type: 'auth', userToken: userToken(), adminToken: adminToken() }),
+      );
+    };
     socket.onclose = () => {
       set({ connected: false });
       if (reconnectTimer != null) window.clearTimeout(reconnectTimer);
@@ -59,6 +67,14 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
         set({ playback: message as unknown as PlaybackView });
       }
     };
+  },
+  reconnect: () => {
+    if (socket) {
+      socket.onclose = null;
+      socket.close();
+      socket = null;
+    }
+    get().connect();
   },
   add: async (trackId) => {
     await api('/api/queue', { method: 'POST', body: JSON.stringify({ trackId }) });

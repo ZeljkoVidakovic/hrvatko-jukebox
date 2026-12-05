@@ -4,14 +4,17 @@ import type { FastifyInstance } from 'fastify';
 import type { HostContext } from '../../context.js';
 
 export function registerQueueRoutes(app: FastifyInstance, ctx: HostContext): void {
-  app.get('/api/queue', { config: { auth: 'public' } }, async () => ({
+  app.get('/api/queue', { config: { auth: 'user' } }, async () => ({
     ...ctx.queue.list(),
     playback: ctx.player.view(),
   }));
 
-  app.post('/api/queue', { config: { auth: 'public' } }, async (request, reply) => {
+  app.post('/api/queue', { config: { auth: 'user' } }, async (request, reply) => {
     const body = addQueueBodySchema.parse(request.body);
-    const item = await ctx.queue.add({ isAdmin: false, userId: ctx.queue.hostUserId }, body.trackId);
+    const item = await ctx.queue.add(
+      { isAdmin: request.isAdmin, userId: request.userId },
+      body.trackId,
+    );
     return reply.code(201).send({ itemId: item.id, queue: ctx.queue.list() });
   });
 
@@ -19,7 +22,7 @@ export function registerQueueRoutes(app: FastifyInstance, ctx: HostContext): voi
     const body = adminAddQueueBodySchema.parse(request.body);
     const ids: number[] = [];
     for (const trackId of body.trackIds) {
-      const item = await ctx.queue.add({ isAdmin: true, userId: ctx.queue.hostUserId }, trackId);
+      const item = await ctx.queue.add({ isAdmin: true, userId: request.userId }, trackId);
       ids.push(item.id);
     }
     if (body.position === 'next') {

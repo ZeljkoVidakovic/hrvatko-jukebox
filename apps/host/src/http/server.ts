@@ -2,8 +2,10 @@ import { helloResponseSchema } from '@hrvatko-jukebox/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { createContext, helloFrom, type BuildOptions, type HostContext } from '../context.js';
 import { errorBody } from './errors.js';
-import { registerAuth } from './hooks/auth.js';
+import { registerAuth, type RouteRecord } from './hooks/auth.js';
+import { registerAdminRoutes } from './routes/admin.js';
 import { registerLibraryRoutes } from './routes/library.js';
+import { registerPublicRoutes } from './routes/public.js';
 import { registerPlayerRoutes } from './routes/player.js';
 import { registerQueueRoutes } from './routes/queue.js';
 import { registerWebsocket } from './ws.js';
@@ -21,7 +23,19 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   await ctx.player.start();
   const app = Fastify({ logger: false });
   app.decorate('ctx', ctx);
-  registerAuth(app);
+  const routeTable: RouteRecord[] = [];
+  app.decorate('routeTable', routeTable);
+  app.addHook('onRoute', (opts) => {
+    const methods = Array.isArray(opts.method) ? opts.method : [opts.method];
+    const auth = opts.config?.auth ?? 'public';
+    for (const method of methods) {
+      if (method === 'HEAD') continue;
+      routeTable.push({ method, url: opts.url, auth });
+    }
+  });
+  registerAuth(app, ctx);
+  registerPublicRoutes(app, ctx);
+  registerAdminRoutes(app, ctx);
 
   app.setErrorHandler((error, _request, reply) => {
     const mapped = errorBody(error);

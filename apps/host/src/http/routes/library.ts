@@ -13,13 +13,13 @@ const folderQuery = z.object({
 const browseQuery = z.object({ path: z.string().optional() });
 
 export function registerLibraryRoutes(app: FastifyInstance, ctx: HostContext): void {
-  app.get('/api/library/search', { config: { auth: 'public' } }, async (request) => {
+  app.get('/api/library/search', { config: { auth: 'user' } }, async (request) => {
     const query = searchQuerySchema.parse(request.query);
     const result = ctx.library.search(query.q, query.limit, query.offset);
     return { total: result.total, tracks: result.tracks.map(presentTrack) };
   });
 
-  app.get('/api/library/tracks', { config: { auth: 'public' } }, async (request) => {
+  app.get('/api/library/tracks', { config: { auth: 'user' } }, async (request) => {
     const query = z
       .object({
         sort: z.enum(['title', 'artist', 'added']).optional().default('title'),
@@ -31,29 +31,29 @@ export function registerLibraryRoutes(app: FastifyInstance, ctx: HostContext): v
     return { total: result.total, tracks: result.tracks.map(presentTrack) };
   });
 
-  app.get('/api/library/artists', { config: { auth: 'public' } }, async () => ({
+  app.get('/api/library/artists', { config: { auth: 'user' } }, async () => ({
     artists: ctx.library.artists(),
   }));
 
-  app.get('/api/library/albums', { config: { auth: 'public' } }, async () => ({
+  app.get('/api/library/albums', { config: { auth: 'user' } }, async () => ({
     albums: ctx.library.albums(),
   }));
 
-  app.get('/api/library/albums/:id/tracks', { config: { auth: 'public' } }, async (request) => {
+  app.get('/api/library/albums/:id/tracks', { config: { auth: 'user' } }, async (request) => {
     const { id } = request.params as { id: string };
     return { tracks: ctx.library.albumTracks(id).map(presentTrack) };
   });
 
-  app.get('/api/library/random', { config: { auth: 'public' } }, async (request) => {
+  app.get('/api/library/random', { config: { auth: 'user' } }, async (request) => {
     const query = z.object({ limit: z.coerce.number().int().min(1).max(50).optional().default(10) }).parse(request.query);
     return { tracks: ctx.library.random(query.limit).map(presentTrack) };
   });
 
-  app.get('/api/library/roots', { config: { auth: 'public' } }, async () => ({
+  app.get('/api/library/roots', { config: { auth: 'user' } }, async () => ({
     roots: ctx.library.listRoots(),
   }));
 
-  app.get('/api/library/folders', { config: { auth: 'public' } }, async (request) => {
+  app.get('/api/library/folders', { config: { auth: 'user' } }, async (request) => {
     const query = folderQuery.parse(request.query);
     const page = ctx.library.folders(query.rootId, query.dir);
     return { subfolders: page.subfolders, tracks: page.tracks.map(presentTrack) };

@@ -5,6 +5,8 @@ import { loadConfig, type AppConfig } from './config.js';
 import { openDatabase, type DB } from './db/index.js';
 import { createLogger, type Logger } from './logger.js';
 import { ensurePathDirs, resolvePaths, type AppPaths } from './paths.js';
+import { AuditLog } from './services/audit.js';
+import { AuthService } from './services/auth.js';
 import { LiveHub } from './services/hub.js';
 import { LibraryService } from './services/library.js';
 import { PlayerService } from './services/player.js';
@@ -28,6 +30,8 @@ export interface HostContext {
   queue: QueueService;
   player: PlayerService;
   hub: LiveHub;
+  auth: AuthService;
+  audit: AuditLog;
   hostId: string;
   version: string;
 }
@@ -65,6 +69,8 @@ export function createContext(options: BuildOptions = {}): HostContext {
   const hostId = settings.ensureHostId(legacyId);
   const library = new LibraryService(db, paths.artDir, log, config.disableWatch || env.HJ_DISABLE_WATCH === '1');
   library.watchAll();
+  const audit = new AuditLog(db);
+  const auth = new AuthService(db, settings, audit);
   const hub = new LiveHub();
   const queue = new QueueService(db, settings, library, hub);
   const player = new PlayerService(hub, settings, log, {
@@ -76,7 +82,21 @@ export function createContext(options: BuildOptions = {}): HostContext {
   });
   queue.attachPlayer(player);
   player.attachQueue(queue);
-  return { db, paths, config, log, settings, library, queue, player, hub, hostId, version: readVersion() };
+  return {
+    db,
+    paths,
+    config,
+    log,
+    settings,
+    library,
+    queue,
+    player,
+    hub,
+    auth,
+    audit,
+    hostId,
+    version: readVersion(),
+  };
 }
 
 export function helloFrom(ctx: HostContext) {

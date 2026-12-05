@@ -1,6 +1,6 @@
 import type { HelloResponse } from '@hrvatko-jukebox/shared';
 import { useEffect, useState } from 'react';
-import { api, type LibraryRoot, type Track } from './api';
+import { adminToken, api, userToken, type LibraryRoot, type Track } from './api';
 import { NowPlaying } from './components/NowPlaying';
 import { VirtualList } from './components/VirtualList';
 import { useJukebox } from './state/store';
@@ -11,14 +11,29 @@ export function App() {
   const [tab, setTab] = useState<Tab>('library');
   const [hello, setHello] = useState<HelloResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [joined, setJoined] = useState(() => Boolean(userToken()));
   const connect = useJukebox((state) => state.connect);
+  const isAdmin = useJukebox((state) => state.isAdmin);
 
   useEffect(() => {
-    connect();
     api<HelloResponse>('/api/hello')
       .then(setHello)
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Host unreachable'));
-  }, [connect]);
+  }, []);
+
+  useEffect(() => {
+    if (joined && !hello?.setupRequired) connect();
+  }, [connect, joined, hello]);
+
+  if (!hello) {
+    return <p className="p-6 text-amber-100">{error ?? 'Connecting…'}</p>;
+  }
+  if (hello.setupRequired) {
+    return <Setup onDone={() => setHello({ ...hello, setupRequired: false })} />;
+  }
+  if (!joined) {
+    return <Join onDone={() => setJoined(true)} />;
+  }
 
   return (
     <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 py-6">
@@ -32,7 +47,7 @@ export function App() {
         </p>
       </header>
       <nav className="mb-4 flex gap-2">
-        {(['library', 'folders', 'admin'] as const).map((item) => (
+        {(['library', 'folders', ...(isAdmin || adminToken() ? (['admin'] as const) : [])] as const).map((item) => (
           <button
             key={item}
             type="button"
@@ -46,6 +61,7 @@ export function App() {
       {tab === 'library' ? <LibrarySearch /> : null}
       {tab === 'folders' ? <Folders /> : null}
       {tab === 'admin' ? <AdminLibrary /> : null}
+      <AdminLogin />
       <NowPlaying />
     </div>
   );
@@ -340,5 +356,151 @@ function AdminLibrary() {
         ))}
       </ul>
     </section>
+  );
+}
+
+function Setup({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState('');
+  const [musicPath, setMusicPath] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
+      <h1 className="text-3xl font-semibold text-amber-100">Set up this jukebox</h1>
+      <p className="text-sm text-amber-100/70">Choose an admin password on this computer. There is no default.</p>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void api<{ joinToken: string }>('/api/setup', {
+            method: 'POST',
+            body: JSON.stringify({ password, musicPath: musicPath || undefined }),
+          })
+            .then((result) => {
+              sessionStorage.setItem('hj.joinToken', result.joinToken);
+              onDone();
+            })
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Setup failed'));
+        }}
+      >
+        <input
+          type="password"
+          required
+          minLength={8}
+          autoComplete="new-password"
+          placeholder="Admin password"
+          className="rounded-xl bg-stone-900 px-3 py-3"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        <input
+          placeholder="Music folder (optional)"
+          className="rounded-xl bg-stone-900 px-3 py-3"
+          value={musicPath}
+          onChange={(event) => setMusicPath(event.target.value)}
+        />
+        {error ? <p className="text-sm text-red-200">{error}</p> : null}
+        <button type="submit" className="rounded-xl bg-amber-500 px-4 py-3 font-medium text-stone-950">
+          Create admin
+        </button>
+      </form>
+    </main>
+  );
+}
+
+function Join({ onDone }: { onDone: () => void }) {
+  const params = new URLSearchParams(location.search);
+  const [joinToken, setJoinToken] = useState(params.get('t') || sessionStorage.getItem('hj.joinToken') || '');
+  const [nickname, setNickname] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
+      <h1 className="text-3xl font-semibold text-amber-100">Join the party</h1>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void api<{ userToken: string; user: { nickname: string } }>('/api/join', {
+            method: 'POST',
+            body: JSON.stringify({ joinToken, nickname }),
+          })
+            .then((result) => {
+              localStorage.setItem('hj.userToken', result.userToken);
+              localStorage.setItem('hj.nickname', result.user.nickname);
+              onDone();
+            })
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not join'));
+        }}
+      >
+        <input
+          required
+          placeholder="Join code"
+          className="rounded-xl bg-stone-900 px-3 py-3"
+          value={joinToken}
+          onChange={(event) => setJoinToken(event.target.value)}
+        />
+        <input
+          required
+          maxLength={24}
+          placeholder="Your name"
+          className="rounded-xl bg-stone-900 px-3 py-3"
+          value={nickname}
+          onChange={(event) => setNickname(event.target.value)}
+        />
+        {error ? <p className="text-sm text-red-200">{error}</p> : null}
+        <button type="submit" className="rounded-xl bg-amber-500 px-4 py-3 font-medium text-stone-950">
+          Join
+        </button>
+      </form>
+    </main>
+  );
+}
+
+function AdminLogin() {
+  const isAdmin = useJukebox((state) => state.isAdmin);
+  const reconnect = useJukebox((state) => state.reconnect);
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  if (isAdmin) return null;
+  return (
+    <div className="mt-4">
+      {open ? (
+        <form
+          className="flex flex-wrap gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void api<{ adminToken: string }>('/api/admin/login', {
+              method: 'POST',
+              body: JSON.stringify({ password }),
+            })
+              .then((result) => {
+                localStorage.setItem('hj.adminToken', result.adminToken);
+                setOpen(false);
+                reconnect();
+              })
+              .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Login failed'));
+          }}
+        >
+          <input
+            type="password"
+            required
+            placeholder="Admin password"
+            className="rounded-xl bg-stone-900 px-3 py-2"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          <button type="submit" className="rounded-xl bg-amber-500 px-3 py-2 text-stone-950">
+            Sign in
+          </button>
+        </form>
+      ) : (
+        <button type="button" className="text-sm text-amber-200/70" onClick={() => setOpen(true)}>
+          Admin
+        </button>
+      )}
+      {error ? <p className="text-sm text-red-200">{error}</p> : null}
+    </div>
   );
 }
