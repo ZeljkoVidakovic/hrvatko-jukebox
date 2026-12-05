@@ -1,7 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { ADD_RATE_PER_MINUTE, type QuotaView } from '@hrvatko-jukebox/shared';
 import type { DB } from '../db/index.js';
 import { HttpError } from '../http/errors.js';
+import { RateLimit } from '../util/rate-limit.js';
+import { fairSortKey } from './fair.js';
 import type { LiveHub } from './hub.js';
 import type { LibraryService, TrackRow } from './library.js';
 import { presentTrack } from './library.js';
@@ -34,6 +37,7 @@ export class QueueService {
     playItem: (itemId: number) => Promise<void>;
     idle: () => Promise<void>;
   } | null = null;
+  private readonly addLimits = new RateLimit();
 
   constructor(
     private readonly db: DB,
@@ -101,17 +105,76 @@ export class QueueService {
   private insertQueued(actor: QueueActor, trackId: number, userId: string): number {
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const maxRow = this.db
+      if (!actor.isAdmin) {
+        if (this.settings.get('party_mode') !== 'party') {
+          throw new HttpError(403, 'GUESTS_CANNOT_ADD', 'Only the host can add songs in personal mode');
+        }
+        const banned = this.db.prepare('SELECT banned FROM users WHERE id = ?').get(userId) as
+          | { banned: number }
+          | undefined;
+        if (banned?.banned) throw new HttpError(403, 'BANNED', 'You cannot use this party');
+        const limit = this.settings.get('per_user_limit');
+        if (limit != null) {
+          const used = this.usage(userId);
+          if (used >= limit) {
+            throw new HttpError(409, 'LIMIT_REACHED', 'You already have the maximum number of songs waiting', {
+              limit,
+              used,
+            });
+          }
+        }
+        if (!this.settings.get('allow_duplicates')) {
+          const existing = this.db
+            .prepare(
+              `SELECT u.nickname AS nickname FROM queue_items q
+               LEFT JOIN users u ON u.id = q.user_id
+               WHERE q.party_id = ? AND q.track_id = ? AND q.status IN ('queued', 'playing')
+               LIMIT 1`,
+            )
+            .get(this.partyId, trackId) as { nickname: string | null } | undefined;
+          if (existing) {
+            throw new HttpError(409, 'ALREADY_QUEUED', `${existing.nickname || 'Someone'} already has this song`, {
+              nickname: existing.nickname,
+            });
+          }
+        }
+        const cooldown = this.settings.get('replay_cooldown_min');
+        if (cooldown > 0) {
+          const since = Date.now() - cooldown * 60_000;
+          const recent = this.db
+            .prepare(`SELECT played_at FROM play_history WHERE track_id = ? AND played_at >= ? ORDER BY played_at DESC LIMIT 1`)
+            .get(trackId, since) as { played_at: number } | undefined;
+          if (recent) throw new HttpError(409, 'PLAYED_RECENTLY', 'This song was played recently');
+        }
+      }
+      const waiting = this.db
         .prepare(
-          `SELECT coalesce(max(sort_key), 0) AS maxKey FROM queue_items WHERE party_id = ? AND status IN ('queued', 'playing')`,
+          `SELECT user_id, added_by_admin, sort_key FROM queue_items
+           WHERE party_id = ? AND status = 'queued' ORDER BY sort_key, id`,
         )
-        .get(this.partyId) as { maxKey: number };
+        .all(this.partyId) as { user_id: string | null; added_by_admin: number; sort_key: number }[];
+      const sortKey =
+        this.settings.get('queue_mode') === 'fair'
+          ? fairSortKey(
+              waiting.map((row) => ({
+                userId: row.user_id,
+                addedByAdmin: row.added_by_admin === 1,
+                sortKey: row.sort_key,
+              })),
+              userId,
+              actor.isAdmin,
+            )
+          : ((this.db
+              .prepare(
+                `SELECT coalesce(max(sort_key), 0) AS maxKey FROM queue_items WHERE party_id = ? AND status IN ('queued', 'playing')`,
+              )
+              .get(this.partyId) as { maxKey: number }).maxKey + 1);
       const info = this.db
         .prepare(
           `INSERT INTO queue_items(party_id, track_id, user_id, added_by_admin, sort_key, status, added_at)
            VALUES (?, ?, ?, ?, ?, 'queued', ?)`,
         )
-        .run(this.partyId, trackId, userId, actor.isAdmin ? 1 : 0, maxRow.maxKey + 1, Date.now());
+        .run(this.partyId, trackId, userId, actor.isAdmin ? 1 : 0, sortKey, Date.now());
       this.db.exec('COMMIT');
       return Number(info.lastInsertRowid);
     } catch (error) {
@@ -139,6 +202,10 @@ export class QueueService {
     const track = this.library.getTrack(trackId);
     if (!track || track.missing) throw new HttpError(404, 'NOT_FOUND', 'Track not found');
     const userId = actor.userId || this.hostUserId;
+    if (!actor.isAdmin) {
+      const slot = this.addLimits.allow(`add:${userId}`, ADD_RATE_PER_MINUTE, 60_000);
+      if (!slot.ok) throw new HttpError(429, 'RATE_LIMITED', 'Slow down', { retryAfterSec: slot.retryAfterSec });
+    }
     const createdId = this.insertQueued(actor, trackId, userId);
     const playing = this.current();
     if (!playing) await this.player?.playItem(createdId);
@@ -160,8 +227,17 @@ export class QueueService {
       this.db
         .prepare(`UPDATE queue_items SET status = 'removed', ended_at = ? WHERE id = ?`)
         .run(Date.now(), itemId);
+      if (row.user_id) {
+        this.hub.send(row.user_id, {
+          type: 'notice',
+          level: 'info',
+          code: 'YOUR_SONG_REMOVED',
+          message: 'Your song was removed by the admin',
+        });
+      }
     }
     this.publish();
+    if (row.user_id) this.pushQuota(row.user_id);
   }
 
   move(itemId: number, afterItemId: number | null): void {
@@ -258,7 +334,107 @@ export class QueueService {
     const rev = this.bump();
     const view = this.list();
     this.hub.broadcast({ type: 'queue.updated', rev, items: view.items, nowPlaying: view.nowPlaying });
+    this.pushActiveQuotas();
     return rev;
+  }
+
+  usage(userId: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT count(*) AS n FROM queue_items
+         WHERE party_id = ? AND user_id = ? AND status = 'queued' AND added_by_admin = 0`,
+      )
+      .get(this.partyId, userId) as { n: number };
+    return row.n;
+  }
+
+  quota(userId: string): QuotaView {
+    const limit = this.settings.get('per_user_limit');
+    const used = this.usage(userId);
+    return { limit, used, remaining: limit == null ? null : Math.max(0, limit - used) };
+  }
+
+  pushQuota(userId: string): void {
+    this.hub.send(userId, { type: 'quota.updated', quota: this.quota(userId) });
+  }
+
+  private pushActiveQuotas(): void {
+    const rows = this.db
+      .prepare(
+        `SELECT DISTINCT user_id FROM queue_items WHERE party_id = ? AND status IN ('queued', 'playing') AND user_id IS NOT NULL`,
+      )
+      .all(this.partyId) as { user_id: string }[];
+    for (const row of rows) this.pushQuota(row.user_id);
+  }
+
+  rotateJoinToken(): string {
+    const token = randomBytes(16).toString('hex');
+    this.db.prepare(`UPDATE parties SET join_token = ? WHERE id = ?`).run(token, this.partyId);
+    return token;
+  }
+
+  endParty(): { joinToken: string } {
+    const now = Date.now();
+    this.db
+      .prepare(`UPDATE queue_items SET status = 'removed', ended_at = ? WHERE party_id = ? AND status = 'queued'`)
+      .run(now, this.partyId);
+    this.db.prepare(`UPDATE parties SET status = 'ended', ended_at = ? WHERE id = ?`).run(now, this.partyId);
+    this.partyId = crypto.randomUUID();
+    const token = randomBytes(16).toString('hex');
+    this.db
+      .prepare(`INSERT INTO parties(id, name, join_token, status, created_at) VALUES (?, 'Party', ?, 'active', ?)`)
+      .run(this.partyId, token, now);
+    this.publish();
+    return { joinToken: token };
+  }
+
+  listUsers(): { id: string; nickname: string; banned: boolean; lastSeenAt: number; queued: number }[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT u.id, u.nickname, u.banned, u.last_seen_at,
+                  (SELECT count(*) FROM queue_items q
+                   WHERE q.party_id = ? AND q.user_id = u.id AND q.status = 'queued') AS queued
+           FROM users u ORDER BY u.last_seen_at DESC`,
+        )
+        .all(this.partyId) as { id: string; nickname: string; banned: number; last_seen_at: number; queued: number }[]
+    ).map((row) => ({
+      id: row.id,
+      nickname: row.nickname,
+      banned: row.banned === 1,
+      lastSeenAt: row.last_seen_at,
+      queued: row.queued,
+    }));
+  }
+
+  setBanned(userId: string, banned: boolean): void {
+    this.db.prepare('UPDATE users SET banned = ? WHERE id = ?').run(banned ? 1 : 0, userId);
+  }
+
+  renameUser(userId: string, nickname: string): void {
+    this.db.prepare('UPDATE users SET nickname = ? WHERE id = ?').run(nickname, userId);
+  }
+
+  clearUserQueue(userId: string): void {
+    const rows = this.db
+      .prepare(`SELECT id FROM queue_items WHERE party_id = ? AND user_id = ? AND status = 'queued'`)
+      .all(this.partyId, userId) as { id: number }[];
+    for (const row of rows) this.remove(row.id);
+  }
+
+  shuffleWaiting(): void {
+    const waiting = this.items(`status = 'queued'`);
+    const keys = waiting.map((item) => item.sort_key).sort((a, b) => a - b);
+    const order = [...waiting];
+    for (let index = order.length - 1; index > 0; index -= 1) {
+      const swap = Math.floor(Math.random() * (index + 1));
+      const current = order[index];
+      order[index] = order[swap]!;
+      order[swap] = current!;
+    }
+    const update = this.db.prepare('UPDATE queue_items SET sort_key = ? WHERE id = ?');
+    order.forEach((item, index) => update.run(keys[index], item.id));
+    this.publish();
   }
 
   absolutePath(track: TrackRow): string | null {

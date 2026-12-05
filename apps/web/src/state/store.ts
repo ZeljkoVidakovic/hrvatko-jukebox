@@ -1,4 +1,4 @@
-import type { PlaybackView, QueueItemView } from '@hrvatko-jukebox/shared';
+import type { PlaybackView, QueueItemView, QuotaView } from '@hrvatko-jukebox/shared';
 import { create } from 'zustand';
 import { adminToken, api, userToken } from '../api';
 
@@ -9,6 +9,7 @@ interface JukeboxState {
   playback: PlaybackView | null;
   connected: boolean;
   isAdmin: boolean;
+  quota: QuotaView | null;
   connect: () => void;
   reconnect: () => void;
   add: (trackId: number) => Promise<void>;
@@ -28,6 +29,7 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
   playback: null,
   connected: false,
   isAdmin: Boolean(adminToken()),
+  quota: null,
   connect: () => {
     if (socket && socket.readyState <= 1) return;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -51,6 +53,7 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
         nowPlaying?: QueueItemView | null;
         queue?: { rev: number; items: QueueItemView[]; nowPlaying: QueueItemView | null };
         playback?: PlaybackView;
+        quota?: QuotaView | null;
       };
       if (message.type === 'state.snapshot' && message.queue) {
         set({
@@ -66,6 +69,8 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
       if (message.type === 'playback.tick') {
         set({ playback: message as unknown as PlaybackView });
       }
+      if (message.type === 'quota.updated' && message.quota) set({ quota: message.quota });
+      if (message.type === 'state.snapshot' && message.quota) set({ quota: message.quota });
     };
   },
   reconnect: () => {

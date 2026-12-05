@@ -60,7 +60,12 @@ export function App() {
       </nav>
       {tab === 'library' ? <LibrarySearch /> : null}
       {tab === 'folders' ? <Folders /> : null}
-      {tab === 'admin' ? <AdminLibrary /> : null}
+      {tab === 'admin' ? (
+        <>
+          <PartySettings />
+          <AdminLibrary />
+        </>
+      ) : null}
       <AdminLogin />
       <NowPlaying />
     </div>
@@ -103,6 +108,7 @@ function LibrarySearch() {
           Search
         </button>
       </form>
+      <QuotaLine />
       <p className="text-xs text-amber-200/70">{note}</p>
       <VirtualList
         items={tracks}
@@ -127,13 +133,27 @@ function LibrarySearch() {
   );
 }
 
+function QuotaLine() {
+  const quota = useJukebox((state) => state.quota);
+  if (!quota || quota.limit == null) return null;
+  return (
+    <p className="text-sm text-amber-100">
+      Your songs: {quota.used}/{quota.limit}
+      {quota.remaining === 0 ? ' — waiting for one to start' : ''}
+    </p>
+  );
+}
+
 function AddButton({ trackId }: { trackId: number }) {
   const add = useJukebox((state) => state.add);
+  const remaining = useJukebox((state) => state.quota?.remaining);
   const [note, setNote] = useState('');
+  const blocked = remaining === 0;
   return (
     <button
       type="button"
-      className="rounded-full bg-amber-500/90 px-3 py-1 text-sm font-medium text-stone-950"
+      disabled={blocked}
+      className="rounded-full bg-amber-500/90 px-3 py-1 text-sm font-medium text-stone-950 disabled:opacity-40"
       onClick={() =>
         void add(trackId)
           .then(() => setNote('Added'))
@@ -237,6 +257,43 @@ function Folders() {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+function PartySettings() {
+  const [limit, setLimit] = useState('1');
+  const [mode, setMode] = useState<'personal' | 'party'>('party');
+  const [note, setNote] = useState('');
+  return (
+    <section className="mb-6 flex flex-col gap-2 rounded-2xl border border-amber-200/15 p-3">
+      <h2 className="text-lg">Party</h2>
+      <div className="flex flex-wrap gap-2">
+        <select className="rounded-lg bg-stone-900 px-2 py-2" value={mode} onChange={(event) => setMode(event.target.value as 'personal' | 'party')}>
+          <option value="party">Party</option>
+          <option value="personal">Personal</option>
+        </select>
+        <input className="w-24 rounded-lg bg-stone-900 px-2 py-2" value={limit} onChange={(event) => setLimit(event.target.value)} />
+        <button
+          type="button"
+          className="rounded-lg bg-amber-500 px-3 py-2 text-stone-950"
+          onClick={() =>
+            void api('/api/admin/settings', {
+              method: 'PATCH',
+              body: JSON.stringify({
+                partyMode: mode,
+                perUserLimit: limit.trim() === '' ? null : Number(limit),
+                queueMode: 'fair',
+              }),
+            })
+              .then(() => setNote('Saved'))
+              .catch((err: unknown) => setNote(err instanceof Error ? err.message : 'Could not save'))
+          }
+        >
+          Save
+        </button>
+      </div>
+      <p className="text-sm text-amber-100/70">{note || 'Songs waiting per guest. The one playing does not count.'}</p>
     </section>
   );
 }

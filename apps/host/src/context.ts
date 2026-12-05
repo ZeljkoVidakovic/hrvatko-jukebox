@@ -9,6 +9,7 @@ import { AuditLog } from './services/audit.js';
 import { AuthService } from './services/auth.js';
 import { LiveHub } from './services/hub.js';
 import { LibraryService } from './services/library.js';
+import { NetService } from './services/net.js';
 import { PlayerService } from './services/player.js';
 import { QueueService } from './services/queue.js';
 import { SettingsService } from './services/settings.js';
@@ -32,6 +33,7 @@ export interface HostContext {
   hub: LiveHub;
   auth: AuthService;
   audit: AuditLog;
+  net: NetService;
   hostId: string;
   version: string;
 }
@@ -71,6 +73,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
   library.watchAll();
   const audit = new AuditLog(db);
   const auth = new AuthService(db, settings, audit);
+  const net = new NetService(settings, config.port);
   const hub = new LiveHub();
   const queue = new QueueService(db, settings, library, hub);
   const player = new PlayerService(hub, settings, log, {
@@ -94,6 +97,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
     hub,
     auth,
     audit,
+    net,
     hostId,
     version: readVersion(),
   };

@@ -22,6 +22,12 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   const ctx = createContext(options);
   await ctx.player.start();
   const app = Fastify({ logger: false });
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
+    const params = new URLSearchParams(String(body));
+    const parsed: Record<string, string> = {};
+    for (const [key, value] of params) parsed[key] = value;
+    done(null, parsed);
+  });
   app.decorate('ctx', ctx);
   const routeTable: RouteRecord[] = [];
   app.decorate('routeTable', routeTable);

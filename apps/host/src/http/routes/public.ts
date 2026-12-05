@@ -29,7 +29,7 @@ export function registerPublicRoutes(app: FastifyInstance, ctx: HostContext): vo
     return {
       user: user ? { id: user.id, nickname: user.nickname } : { id: request.userId, nickname: 'Host' },
       isAdmin: request.isAdmin,
-      quota: { limit: null, used: 0, remaining: null },
+      quota: ctx.queue.quota(user?.id ?? request.userId ?? ctx.queue.hostUserId),
     };
   });
 

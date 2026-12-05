@@ -40,7 +40,7 @@ export async function registerWebsocket(app: FastifyInstance, ctx: HostContext):
           queue,
           playback: ctx.player.view(),
           settingsPublic: { partyMode: ctx.settings.get('party_mode'), joinLocked: ctx.settings.get('join_locked') },
-          quota: null,
+          quota: user ? ctx.queue.quota(user.id) : null,
         }),
       );
     });
