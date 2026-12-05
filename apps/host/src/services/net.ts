@@ -59,7 +59,8 @@ export class NetService {
   joinUrl(joinToken: string, hostId: string): string {
     const ip = this.chosenIp();
     const params = new URLSearchParams({ t: joinToken, h: hostId });
-    return `http://${ip}:${this.port}/join?${params.toString()}`;
+    const scheme = this.settings.get('https_enabled') ? 'https' : 'http';
+    return `${scheme}://${ip}:${this.port}/join?${params.toString()}`;
   }
 
   async qr(joinToken: string, hostId: string): Promise<{ url: string; svg: string; candidates: LanCandidate[]; chosen: string }> {

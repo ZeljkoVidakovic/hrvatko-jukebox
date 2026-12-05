@@ -19,6 +19,7 @@ interface JukeboxState {
   pause: () => Promise<void>;
   resume: () => Promise<void>;
   next: () => Promise<void>;
+  previous: () => Promise<void>;
   volume: (value: number) => Promise<void>;
 }
 
@@ -112,6 +113,9 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
   },
   next: async () => {
     await api('/api/admin/player/next', { method: 'POST', body: '{}' });
+  },
+  previous: async () => {
+    await api('/api/admin/player/previous', { method: 'POST', body: '{}' });
   },
   volume: async (value) => {
     await api('/api/admin/player/volume', { method: 'POST', body: JSON.stringify({ volume: value }) });

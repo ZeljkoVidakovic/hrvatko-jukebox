@@ -2,7 +2,9 @@
   "name": "@hrvatko-jukebox/host",
   "version": "0.1.0",
   "type": "module",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
@@ -25,6 +27,7 @@
     "fastify": "5.12.8",
     "music-metadata": "13.0.5",
     "qrcode": "1.5.4",
+    "selfsigned": "5.5.0",
     "zod": "4.6.7"
   },
   "optionalDependencies": {
@@ -32,10 +35,10 @@
   },
   "devDependencies": {
     "@types/better-sqlite3": "9.6.0",
+    "@types/node": "26.6.11",
     "@types/qrcode": "1.5.6",
     "@types/ws": "8.18.2",
     "tsx": "4.23.15",
-    "@types/node": "26.6.11",
     "typescript": "6.0.3",
     "vitest": "5.1.2",
     "ws": "8.23.1"

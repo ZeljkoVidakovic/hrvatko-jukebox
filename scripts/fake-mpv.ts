@@ -29,6 +29,8 @@ let timePos = 0;
 let volume = Number(option('--volume') ?? 80);
 let audioDevice = option('--audio-device') || 'auto';
 let current: string | null = null;
+let playlist: string[] = [];
+let playlistPos = -1;
 let playTimer: NodeJS.Timeout | null = null;
 let tickTimer: NodeJS.Timeout | null = null;
 let startedAt = 0;
@@ -99,11 +101,32 @@ function arm(file: string): void {
   const remain = Math.max(30, durationMs - timePos * 1000);
   playTimer = setTimeout(() => {
     if (!current) return;
+    finishNatural();
+  }, remain);
+}
+
+function playAt(index: number): void {
+  playlistPos = index;
+  const file = playlist[index];
+  if (!file) {
     current = null;
     stopTimers();
-    send({ event: 'end-file', reason: 'eof' });
     emit('idle-active');
-  }, remain);
+    return;
+  }
+  arm(file);
+}
+
+function finishNatural(): void {
+  send({ event: 'end-file', reason: 'eof' });
+  if (playlistPos >= 0 && playlistPos + 1 < playlist.length) {
+    timePos = 0;
+    playAt(playlistPos + 1);
+    return;
+  }
+  current = null;
+  stopTimers();
+  emit('idle-active');
 }
 
 function handle(message: { command?: unknown[]; request_id?: number }): void {
@@ -113,10 +136,44 @@ function handle(message: { command?: unknown[]; request_id?: number }): void {
   if (op === 'loadfile') {
     const file = String(command[1] ?? '');
     const mode = String(command[2] ?? 'replace');
-    if (current && mode === 'replace') send({ event: 'end-file', reason: 'stop' });
+    if (mode === 'append') {
+      if (playlist.length >= 2) {
+        reply(id, null);
+        return;
+      }
+      playlist.push(file);
+      reply(id, null);
+      if (!current) playAt(playlist.length - 1);
+      return;
+    }
+    if (current) send({ event: 'end-file', reason: 'stop' });
+    stopTimers();
+    playlist = [file];
     timePos = 0;
     reply(id, null);
-    arm(file);
+    playAt(0);
+    return;
+  }
+  if (op === 'playlist-remove') {
+    const index = Number(command[1]);
+    if (!Number.isInteger(index) || index < 0 || index >= playlist.length) {
+      reply(id, null);
+      return;
+    }
+    playlist.splice(index, 1);
+    if (playlist.length === 0) {
+      playlistPos = -1;
+      current = null;
+      stopTimers();
+    } else if (index < playlistPos) {
+      playlistPos -= 1;
+    } else if (index === playlistPos) {
+      timePos = 0;
+      reply(id, null);
+      playAt(Math.min(index, playlist.length - 1));
+      return;
+    }
+    reply(id, null);
     return;
   }
   if (op === 'set_property') {
@@ -153,6 +210,8 @@ function handle(message: { command?: unknown[]; request_id?: number }): void {
   }
   if (op === 'stop') {
     if (current) send({ event: 'end-file', reason: 'stop' });
+    playlist = [];
+    playlistPos = -1;
     current = null;
     stopTimers();
     reply(id, null);

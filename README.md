@@ -2,6 +2,21 @@
 
 A LAN jukebox for one Windows 11 PC. Phones join with a QR code. Nothing is stored in the cloud, and there is no default admin password.
 
+## Run it on Windows
+
+Install Node.js 24 and pnpm 10. From this folder:
+
+```bat
+pnpm install
+pnpm dev
+```
+
+The host listens on port 8787. Open `http://localhost:8787` on the PC and choose an admin password. The QR code for phones is on `http://localhost:8787/host`. Playback needs `mpv` on `PATH` or `MPV_PATH`. The output bridge and the radio relay also need `ffmpeg` or `FFMPEG_PATH`.
+
+The UI has an English / Hrvatski toggle. It is stored in the browser as `hj.lang`.
+
+To install it so the PC does not need a developer checkout, build the Windows installer. That step needs Windows and was not done in this checkout. See [docs/INSTALL_WINDOWS.md](docs/INSTALL_WINDOWS.md). Fixes for Wi-Fi and firewall problems are in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). Checks that need the real PC, a phone, or a speaker are listed in [docs/MANUAL_TESTS.md](docs/MANUAL_TESTS.md). The HTTP API is outlined in [docs/API.md](docs/API.md).
+
 ## Develop
 
 Node.js 24 and pnpm 10.

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PlaybackView } from '@hrvatko-jukebox/shared';
 import type { Logger } from '../logger.js';
+import { planPrefetch, shouldAdvancePrefetched } from './gapless.js';
 import type { LiveHub } from './hub.js';
 import { MpvIpc, type MpvEvent } from './mpv-ipc.js';
 import type { QueueService } from './queue.js';
@@ -26,6 +27,9 @@ export class PlayerService {
   private clockAnchor = 0;
   private clockPosition = 0;
   private respawnTimer: NodeJS.Timeout | null = null;
+  private playlistLength = 0;
+  private prefetchedId: number | null = null;
+  private autoplayBurst = 0;
   available = false;
 
   constructor(
@@ -64,6 +68,8 @@ export class PlayerService {
   async playUrl(url: string): Promise<void> {
     if (!/^https?:\/\//i.test(url)) return;
     this.paused = false;
+    this.prefetchedId = null;
+    this.playlistLength = 0;
     if (!this.available || !this.mpv) return;
     this.expectingStop = this.fileLoaded;
     try {
@@ -101,6 +107,8 @@ export class PlayerService {
       this.currentItemId = playing.id;
       this.positionMs = playing.position_ms;
       await this.loadItem(playing.id, playing.position_ms);
+    } else {
+      await this.fillFromLibrary();
     }
     this.tickTimer = setInterval(() => this.broadcastTick(), 1000);
   }
@@ -177,6 +185,7 @@ export class PlayerService {
   }
 
   async playItem(itemId: number): Promise<void> {
+    this.prefetchedId = null;
     if (!itemId) {
       await this.idle();
       return;
@@ -191,6 +200,7 @@ export class PlayerService {
     }
     const row = this.queue?.startItem(itemId);
     if (!row) return;
+    if (row.auto !== 1) this.autoplayBurst = 0;
     this.currentItemId = itemId;
     this.positionMs = row.position_ms || 0;
     this.paused = false;
@@ -204,6 +214,8 @@ export class PlayerService {
     this.positionMs = 0;
     this.durationMs = null;
     this.paused = false;
+    this.playlistLength = 0;
+    this.prefetchedId = null;
     if (this.available) {
       try {
         this.expectingStop = true;
@@ -242,7 +254,10 @@ export class PlayerService {
     try {
       await this.mpv.command(['loadfile', resolved.file, 'replace']);
       this.fileLoaded = true;
+      this.playlistLength = 1;
+      this.prefetchedId = null;
       if (startMs > 500) await this.mpv.command(['seek', startMs / 1000, 'absolute']);
+      await this.syncPrefetch();
     } catch (error) {
       this.log.warn('loadfile failed', error);
       this.fileLoaded = false;
@@ -313,10 +328,64 @@ export class PlayerService {
 
   async next(): Promise<void> {
     if (this.currentItemId != null) this.queue?.markPlayed(this.currentItemId, false);
+    this.prefetchedId = null;
     const next = this.queue?.nextQueuedId();
     if (next) await this.playItem(next);
-    else await this.idle();
+    else if (!(await this.fillFromLibrary())) await this.idle();
     this.queue?.publish();
+  }
+
+  async previous(): Promise<void> {
+    const trackId = this.queue?.previousTrackId() ?? null;
+    if (trackId == null) {
+      if (this.currentItemId != null) await this.seek(0);
+      return;
+    }
+    const itemId = this.queue?.preparePrevious(trackId);
+    if (itemId) await this.playItem(itemId);
+    this.queue?.publish();
+  }
+
+  async syncPrefetch(): Promise<void> {
+    if (this.opts.disabled || !this.available || !this.mpv || !this.queue) return;
+    if (this.settings.get('player_mode') === 'radio') return;
+    if (this.settings.get('output_mode') !== 'host') return;
+    if (this.currentItemId == null) return;
+    const actions = planPrefetch({
+      playlistLength: this.playlistLength,
+      prefetchedId: this.prefetchedId,
+      nextId: this.queue.nextQueuedId(),
+    });
+    for (const action of actions) {
+      if (action.op === 'drop-prefetch') {
+        try {
+          await this.mpv.command(['playlist-remove', 1]);
+        } catch (error) {
+          this.log.warn('playlist-remove failed', error);
+        }
+        this.prefetchedId = null;
+        this.playlistLength = Math.max(1, this.playlistLength - 1);
+      } else if (action.op === 'append' && this.playlistLength < 2) {
+        const resolved = this.queue.trackFile(action.itemId);
+        if (!resolved || !fs.existsSync(resolved.file)) continue;
+        try {
+          await this.mpv.command(['loadfile', resolved.file, 'append']);
+          this.prefetchedId = action.itemId;
+          this.playlistLength += 1;
+        } catch (error) {
+          this.log.warn('prefetch append failed', error);
+        }
+      }
+    }
+  }
+
+  private async fillFromLibrary(): Promise<boolean> {
+    if (this.autoplayBurst >= 3) return false;
+    const id = this.queue?.maybeAutoplay() ?? null;
+    if (!id) return false;
+    this.autoplayBurst += 1;
+    await this.playItem(id);
+    return true;
   }
 
   async seek(positionMs: number): Promise<void> {
@@ -378,13 +447,57 @@ export class PlayerService {
       if (message.reason === 'quit') return;
       const itemId = this.currentItemId;
       if (itemId == null || !this.queue) return;
+      if (
+        shouldAdvancePrefetched(this.prefetchedId, message.reason ?? '') &&
+        this.available &&
+        this.mpv &&
+        this.settings.get('output_mode') === 'host'
+      ) {
+        const started = this.prefetchedId;
+        const resolved = started == null ? null : this.queue.trackFile(started);
+        if (started != null && resolved && fs.existsSync(resolved.file)) {
+          this.prefetchedId = null;
+          this.queue.markPlayed(itemId, true);
+          const row = this.queue.startItem(started);
+          this.currentItemId = started;
+          this.positionMs = row?.position_ms ?? 0;
+          this.durationMs = resolved.durationMs ?? this.durationMs;
+          if (row && row.auto !== 1) this.autoplayBurst = 0;
+          this.fileLoaded = true;
+          try {
+            await this.mpv.command(['playlist-remove', 0]);
+          } catch (error) {
+            this.log.warn('playlist-remove failed', error);
+          }
+          this.playlistLength = 1;
+          await this.syncPrefetch();
+          this.queue.publish();
+          this.broadcastTick();
+          return;
+        }
+        // The next file was appended, then disappeared. Drop it and let the
+        // normal end-of-file path mark it missing when it tries to start.
+        this.prefetchedId = null;
+        if (this.playlistLength > 1) {
+          try {
+            await this.mpv.command(['playlist-remove', 1]);
+          } catch (error) {
+            this.log.warn('playlist-remove failed', error);
+          }
+          this.playlistLength = 1;
+        }
+      }
       const completed = message.reason === 'eof';
       this.fileLoaded = false;
+      this.playlistLength = 0;
+      this.prefetchedId = null;
       this.queue.markPlayed(itemId, completed);
       this.currentItemId = null;
       const next = this.queue.nextQueuedId();
       if (next) await this.playItem(next);
-      else {
+      else if (await this.fillFromLibrary()) {
+        this.queue.publish();
+      } else {
         await this.idle();
         this.queue.publish();
       }

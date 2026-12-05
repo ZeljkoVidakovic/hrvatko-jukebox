@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { absoluteUrl, api } from '../api';
+import { useI18n } from '../i18n';
 import { useJukebox } from '../state/store';
 
 export function NowPlaying() {
@@ -9,6 +10,7 @@ export function NowPlaying() {
   const pause = useJukebox((state) => state.pause);
   const resume = useJukebox((state) => state.resume);
   const next = useJukebox((state) => state.next);
+  const previous = useJukebox((state) => state.previous);
   const volume = useJukebox((state) => state.volume);
   const isAdmin = useJukebox((state) => state.isAdmin);
   const radioMode = useJukebox((state) => state.radioMode);
@@ -21,6 +23,7 @@ export function NowPlaying() {
   const audio = useRef<HTMLAudioElement>(null);
   const [listen, setListen] = useState(false);
   const trackId = playback?.trackId;
+  const { t } = useI18n();
 
   useEffect(() => {
     const element = audio.current;
@@ -72,9 +75,9 @@ export function NowPlaying() {
           <div className="h-14 w-14 rounded-lg bg-amber-950" />
         )}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-lg font-medium">{radioMode === 'radio' ? radioName || 'Radio' : track?.title || 'Nothing playing'}</p>
+          <p className="truncate text-lg font-medium">{radioMode === 'radio' ? radioName || t('radio') : track?.title || t('nothingPlaying')}</p>
           <p className="truncate text-sm text-amber-100/70">
-            {radioMode === 'radio' ? radioIcy || 'Live' : track?.artist || 'Add a song from the library'}
+            {radioMode === 'radio' ? radioIcy || t('live') : track?.artist || t('addFromLibrary')}
           </p>
         </div>
         <button
@@ -82,7 +85,7 @@ export function NowPlaying() {
           className="rounded-full bg-stone-800 px-4 py-2"
           onClick={() => setListen((value) => !value)}
         >
-          {listen ? 'Speaker off' : 'Listen here'}
+          {listen ? t('speakerOff') : t('listenHere')}
         </button>
         <audio ref={audio} />
         {isAdmin ? (
@@ -92,10 +95,13 @@ export function NowPlaying() {
               className="rounded-full bg-amber-500 px-4 py-2 font-medium text-stone-950"
               onClick={() => void (playback?.state === 'playing' ? pause() : resume())}
             >
-              {playback?.state === 'playing' ? 'Pause' : 'Play'}
+              {playback?.state === 'playing' ? t('pause') : t('play')}
+            </button>
+            <button type="button" className="rounded-full bg-stone-800 px-4 py-2" onClick={() => void previous()}>
+              {t('previous')}
             </button>
             <button type="button" className="rounded-full bg-stone-800 px-4 py-2" onClick={() => void next()}>
-              Next
+              {t('next')}
             </button>
           </>
         ) : null}
@@ -105,7 +111,7 @@ export function NowPlaying() {
       </div>
       {isAdmin ? (
         <label className="mt-3 flex items-center gap-3 text-sm text-amber-100/70">
-          Volume
+          {t('volume')}
           <input
             type="range"
             min={0}
@@ -120,11 +126,11 @@ export function NowPlaying() {
           <li key={item.id} className="flex justify-between gap-3">
             <span className="truncate">
               {index + 1}. {item.track.title}
-              <span className="text-amber-200/50"> · {item.addedBy.nickname || 'Guest'}</span>
+              <span className="text-amber-200/50"> · {item.addedBy.nickname || t('guest')}</span>
             </span>
           </li>
         ))}
-        {items.length === 0 ? <li className="text-amber-200/50">Queue is empty</li> : null}
+        {items.length === 0 ? <li className="text-amber-200/50">{t('queueEmpty')}</li> : null}
       </ol>
     </section>
   );

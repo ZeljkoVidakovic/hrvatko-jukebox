@@ -37,7 +37,7 @@ export interface TrayController {
  */
 export async function startTray(options: {
   disabled: boolean;
-  port: number;
+  origin: string;
   dataDir: string;
   log: Logger;
   onQuit: () => void;
@@ -45,7 +45,7 @@ export async function startTray(options: {
   if (options.disabled || process.platform !== 'win32') return null;
   const Tray = await loadTray();
   if (!Tray) {
-    options.log.warn('Tray is unavailable. systray2 is an optional dependency and did not load. Use http://localhost:' + options.port + '/host');
+    options.log.warn(`Tray is unavailable. systray2 is an optional dependency and did not load. Use ${options.origin}/host`);
     return null;
   }
 
@@ -57,14 +57,14 @@ export async function startTray(options: {
     tooltip: 'Open the jukebox',
     checked: false,
     enabled: true,
-    click: () => openUrl(`http://localhost:${options.port}/`),
+    click: () => openUrl(`${options.origin}/`),
   };
   const showQr: TrayItem = {
     title: 'Show QR code',
     tooltip: 'Open the host screen',
     checked: false,
     enabled: true,
-    click: () => openUrl(`http://localhost:${options.port}/host`),
+    click: () => openUrl(`${options.origin}/host`),
   };
   const openData: TrayItem = {
     title: 'Open data folder',

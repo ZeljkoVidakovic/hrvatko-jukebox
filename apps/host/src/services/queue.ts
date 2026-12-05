@@ -27,6 +27,7 @@ export interface QueueItemRow {
   started_at: number | null;
   ended_at: number | null;
   position_ms: number;
+  auto: number;
   nickname: string | null;
 }
 
@@ -36,6 +37,7 @@ export class QueueService {
   private player: {
     playItem: (itemId: number) => Promise<void>;
     idle: () => Promise<void>;
+    syncPrefetch?: () => Promise<void>;
   } | null = null;
   private readonly addLimits = new RateLimit();
 
@@ -48,7 +50,11 @@ export class QueueService {
     this.ensureParty();
   }
 
-  attachPlayer(player: { playItem: (itemId: number) => Promise<void>; idle: () => Promise<void> }): void {
+  attachPlayer(player: {
+    playItem: (itemId: number) => Promise<void>;
+    idle: () => Promise<void>;
+    syncPrefetch?: () => Promise<void>;
+  }): void {
     this.player = player;
   }
 
@@ -102,7 +108,7 @@ export class QueueService {
     };
   }
 
-  private insertQueued(actor: QueueActor, trackId: number, userId: string): number {
+  private insertQueued(actor: QueueActor, trackId: number, userId: string, auto = false): number {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       if (!actor.isAdmin) {
@@ -171,10 +177,10 @@ export class QueueService {
               .get(this.partyId) as { maxKey: number }).maxKey + 1);
       const info = this.db
         .prepare(
-          `INSERT INTO queue_items(party_id, track_id, user_id, added_by_admin, sort_key, status, added_at)
-           VALUES (?, ?, ?, ?, ?, 'queued', ?)`,
+          `INSERT INTO queue_items(party_id, track_id, user_id, added_by_admin, sort_key, status, added_at, auto)
+           VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)`,
         )
-        .run(this.partyId, trackId, userId, actor.isAdmin ? 1 : 0, sortKey, Date.now());
+        .run(this.partyId, trackId, userId, actor.isAdmin || auto ? 1 : 0, sortKey, Date.now(), auto ? 1 : 0);
       this.db.exec('COMMIT');
       return Number(info.lastInsertRowid);
     } catch (error) {
@@ -206,13 +212,77 @@ export class QueueService {
       const slot = this.addLimits.allow(`add:${userId}`, ADD_RATE_PER_MINUTE, 60_000);
       if (!slot.ok) throw new HttpError(429, 'RATE_LIMITED', 'Slow down', { retryAfterSec: slot.retryAfterSec });
     }
+    this.dropAutoItems();
     const createdId = this.insertQueued(actor, trackId, userId);
     const playing = this.current();
     if (!playing && this.settings.get('player_mode') !== 'radio') await this.player?.playItem(createdId);
     this.publish();
+    void this.player?.syncPrefetch?.();
     const row = this.byId(createdId);
     if (!row) throw new HttpError(500, 'INTERNAL', 'Queue item disappeared');
     return row;
+  }
+
+  /** Random library track, added as an admin auto item. Stays queued until playback starts it. */
+  maybeAutoplay(): number | null {
+    if (this.settings.get('autoplay_when_empty') !== 'shuffle_library') return null;
+    if (this.settings.get('player_mode') === 'radio') return null;
+    if (this.current()) return null;
+    if (this.nextQueuedId()) return null;
+    const track = this.library.random(1)[0];
+    if (!track) return null;
+    return this.insertQueued({ isAdmin: true, userId: null }, track.id, this.hostUserId, true);
+  }
+
+  previousTrackId(): number | null {
+    const current = this.current();
+    const row = this.db
+      .prepare(
+        `SELECT track_id FROM play_history
+         WHERE party_id = ? AND track_id IS NOT NULL AND (? IS NULL OR track_id != ?)
+         ORDER BY id DESC LIMIT 1`,
+      )
+      .get(this.partyId, current?.track_id ?? null, current?.track_id ?? null) as { track_id: number } | undefined;
+    return row?.track_id ?? null;
+  }
+
+  /** Queue a history track so it can start now. The interrupted song waits at the front. */
+  preparePrevious(trackId: number): number {
+    const track = this.library.getTrack(trackId);
+    if (!track || track.missing) throw new HttpError(404, 'NOT_FOUND', 'Previous track is missing');
+    const current = this.current();
+    const bounds = this.db
+      .prepare(
+        `SELECT coalesce(min(sort_key), 1) AS minKey, coalesce(max(sort_key), 0) AS maxKey
+         FROM queue_items WHERE party_id = ? AND status IN ('queued', 'playing')`,
+      )
+      .get(this.partyId) as { minKey: number; maxKey: number };
+    if (current) {
+      this.db
+        .prepare(`UPDATE queue_items SET status = 'queued', sort_key = ?, started_at = NULL WHERE id = ?`)
+        .run(bounds.minKey - 1, current.id);
+    }
+    const sortKey = current ? bounds.minKey - 2 : bounds.maxKey + 1;
+    const info = this.db
+      .prepare(
+        `INSERT INTO queue_items(party_id, track_id, user_id, added_by_admin, sort_key, status, added_at, auto)
+         VALUES (?, ?, ?, 1, ?, 'queued', ?, 0)`,
+      )
+      .run(this.partyId, trackId, this.hostUserId, sortKey, Date.now());
+    return Number(info.lastInsertRowid);
+  }
+
+  private dropAutoItems(): void {
+    const now = Date.now();
+    const playing = this.current();
+    if (playing?.auto === 1) {
+      this.db.prepare(`UPDATE queue_items SET status = 'removed', ended_at = ? WHERE id = ?`).run(now, playing.id);
+    }
+    this.db
+      .prepare(
+        `UPDATE queue_items SET status = 'removed', ended_at = ? WHERE party_id = ? AND status = 'queued' AND auto = 1`,
+      )
+      .run(now, this.partyId);
   }
 
   removeIfQueued(trackId: number): void {
@@ -244,6 +314,7 @@ export class QueueService {
       }
     }
     this.publish();
+    void this.player?.syncPrefetch?.();
     if (row.user_id) this.pushQuota(row.user_id);
   }
 
@@ -271,6 +342,7 @@ export class QueueService {
     }
     this.db.prepare('UPDATE queue_items SET sort_key = ? WHERE id = ?').run(key, itemId);
     this.publish();
+    void this.player?.syncPrefetch?.();
   }
 
   private renumber(waiting: QueueItemRow[]): void {
@@ -481,7 +553,7 @@ function presentItem(row: QueueItemRow, track: TrackRow | undefined) {
         },
     addedBy: { id: row.user_id, nickname: row.nickname },
     addedByAdmin: row.added_by_admin === 1,
-    auto: false,
+    auto: row.auto === 1,
     status: row.status as 'queued' | 'playing' | 'played' | 'skipped' | 'removed',
     sortKey: row.sort_key,
   };

@@ -7,6 +7,7 @@ import { forgetHost, isNativeApp, rememberHost, savedHosts } from './native';
 import { NowPlaying } from './components/NowPlaying';
 import { RadioPanel } from './radio/RadioPanel';
 import { VirtualList } from './components/VirtualList';
+import { LanguageToggle, useI18n } from './i18n';
 import { useJukebox } from './state/store';
 
 type Tab = 'library' | 'folders' | 'upload' | 'radio' | 'admin';
@@ -21,11 +22,12 @@ export function App() {
   const radioMode = useJukebox((state) => state.radioMode);
   const radioName = useJukebox((state) => state.radioName);
   const radioIcy = useJukebox((state) => state.radioIcy);
+  const { t } = useI18n();
 
   useEffect(() => {
     api<HelloResponse>('/api/hello')
       .then(setHello)
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Host unreachable'));
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : t('hostUnreachable')));
   }, []);
 
   useEffect(() => {
@@ -36,7 +38,7 @@ export function App() {
     return <Welcome onReady={() => window.location.reload()} />;
   }
   if (!hello) {
-    return <p className="p-6 text-amber-100">{error ?? 'Connecting…'}</p>;
+    return <p className="p-6 text-amber-100">{error ?? t('connecting')}</p>;
   }
   if (hello.setupRequired) {
     return <Setup onDone={() => setHello({ ...hello, setupRequired: false })} />;
@@ -49,30 +51,33 @@ export function App() {
     <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 py-6">
       <header className="mb-5 flex items-end justify-between gap-4">
         <div>
-          <p className="text-xs tracking-[0.28em] text-amber-200/70 uppercase">LAN jukebox</p>
+          <p className="text-xs tracking-[0.28em] text-amber-200/70 uppercase">{t('lanJukebox')}</p>
           <h1 className="text-3xl font-semibold text-amber-100">Hrvatko Jukebox</h1>
         </div>
-        <p className="text-right text-xs text-amber-50/70">
-          {error ? error : hello ? `${hello.name} · ${hello.version}` : 'Connecting…'}
-          {isNativeApp() ? (
-            <>
-              <br />
-              <button type="button" className="underline" onClick={() => { forgetHost(); window.location.reload(); }}>
-                Forget host
-              </button>
-            </>
-          ) : null}
-        </p>
+        <div className="flex flex-col items-end gap-2">
+          <LanguageToggle />
+          <p className="text-right text-xs text-amber-50/70">
+            {error ? error : hello ? `${hello.name} · ${hello.version}` : t('connecting')}
+            {isNativeApp() ? (
+              <>
+                <br />
+                <button type="button" className="underline" onClick={() => { forgetHost(); window.location.reload(); }}>
+                  {t('forgetHost')}
+                </button>
+              </>
+            ) : null}
+          </p>
+        </div>
       </header>
       <nav className="mb-4 flex gap-2">
         {(['library', 'folders', 'upload', ...(isAdmin || adminToken() ? (['radio', 'admin'] as const) : [])] as Tab[]).map((item) => (
           <button
             key={item}
             type="button"
-            className={`rounded-full px-4 py-2 text-sm capitalize ${tab === item ? 'bg-amber-500 text-stone-950' : 'bg-amber-950/50 text-amber-100'}`}
+            className={`rounded-full px-4 py-2 text-sm ${tab === item ? 'bg-amber-500 text-stone-950' : 'bg-amber-950/50 text-amber-100'}`}
             onClick={() => setTab(item)}
           >
-            {item}
+            {t(item)}
           </button>
         ))}
       </nav>
@@ -81,10 +86,8 @@ export function App() {
       {tab === 'upload' ? <Uploads /> : null}
       {radioMode === 'radio' ? (
         <p className="mb-4 rounded-xl bg-amber-950/60 px-3 py-2 text-sm text-amber-100">
-          📻 Radio: {radioName || 'station'} — {radioIcy || 'waiting for the title'}
-          <span className="mt-1 block text-amber-100/70">
-            The queue is on hold. Songs you add wait until the host goes back to the queue. If you are already at your limit, you cannot add another until then.
-          </span>
+          {t('radioLine', { name: radioName || t('radio'), title: radioIcy || t('radioWaiting') })}
+          <span className="mt-1 block text-amber-100/70">{t('radioHold')}</span>
         </p>
       ) : null}
       {tab === 'radio' ? <RadioPanel /> : null}
@@ -102,6 +105,7 @@ export function App() {
 }
 
 function LibrarySearch() {
+  const { t } = useI18n();
   const [q, setQ] = useState('');
   const [tracks, setTracks] = useState<Track[]>([]);
   const [note, setNote] = useState('');
@@ -111,11 +115,11 @@ function LibrarySearch() {
       `/api/library/search?q=${encodeURIComponent(next)}&limit=100`,
     );
     setTracks(data.tracks);
-    setNote(`${data.total} track${data.total === 1 ? '' : 's'}`);
+    setNote(t('tracks', { n: data.total }));
   }
 
   useEffect(() => {
-    void search('').catch((err: unknown) => setNote(err instanceof Error ? err.message : 'Search failed'));
+    void search('').catch((err: unknown) => setNote(err instanceof Error ? err.message : t('searchFailed')));
   }, []);
 
   return (
@@ -124,17 +128,17 @@ function LibrarySearch() {
         className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          void search().catch((err: unknown) => setNote(err instanceof Error ? err.message : 'Search failed'));
+          void search().catch((err: unknown) => setNote(err instanceof Error ? err.message : t('searchFailed')));
         }}
       >
         <input
           value={q}
           onChange={(event) => setQ(event.target.value)}
-          placeholder="Search title, artist, album — diacritics optional"
+          placeholder={t('searchPlaceholder')}
           className="flex-1 rounded-xl border border-amber-200/20 bg-stone-950 px-3 py-3 text-amber-50 outline-none"
         />
         <button type="submit" className="rounded-xl bg-amber-500 px-4 font-medium text-stone-950">
-          Search
+          {t('search')}
         </button>
       </form>
       <QuotaLine />
@@ -150,7 +154,7 @@ function LibrarySearch() {
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium">{track.title}</p>
               <p className="truncate text-sm text-amber-100/70">
-                {track.artist || 'Unknown artist'}
+                {track.artist || t('unknownArtist')}
                 {track.album ? ` · ${track.album}` : ''}
               </p>
             </div>
@@ -163,11 +167,12 @@ function LibrarySearch() {
 }
 
 function Uploads() {
+  const { t } = useI18n();
   const [note, setNote] = useState('');
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-lg">Upload</h2>
-      <p className="text-sm text-amber-100/70">Files land in your own folder. Everyone can browse them.</p>
+      <h2 className="text-lg">{t('upload')}</h2>
+      <p className="text-sm text-amber-100/70">{t('uploadHint')}</p>
       <input
         type="file"
         accept="audio/*"
@@ -183,15 +188,15 @@ function Uploads() {
               if (token) headers.set('authorization', `Bearer ${token}`);
               const res = await fetch(absoluteUrl('/api/uploads'), { method: 'POST', body, headers });
               if (!res.ok) {
-                setNote(`${file.name} was not accepted`);
+                setNote(t('notAccepted', { name: file.name }));
                 return;
               }
               const saved = (await res.json()) as { trackId: number };
               await api('/api/queue', { method: 'POST', body: JSON.stringify({ trackId: saved.trackId }) }).catch(() => {
-                setNote(`${file.name} is in your folder. Queue it when a slot is free.`);
+                setNote(t('queueLater', { name: file.name }));
               });
             }
-            setNote(files.length ? 'Uploaded' : '');
+            setNote(files.length ? t('uploaded') : '');
           })();
         }}
       />
@@ -201,17 +206,19 @@ function Uploads() {
 }
 
 function QuotaLine() {
+  const { t } = useI18n();
   const quota = useJukebox((state) => state.quota);
   if (!quota || quota.limit == null) return null;
   return (
     <p className="text-sm text-amber-100">
-      Your songs: {quota.used}/{quota.limit}
-      {quota.remaining === 0 ? ' — waiting for one to start' : ''}
+      {t('yourSongs', { used: quota.used, limit: quota.limit })}
+      {quota.remaining === 0 ? t('waitingSlot') : ''}
     </p>
   );
 }
 
 function AddButton({ trackId }: { trackId: number }) {
+  const { t } = useI18n();
   const add = useJukebox((state) => state.add);
   const remaining = useJukebox((state) => state.quota?.remaining);
   const [note, setNote] = useState('');
@@ -223,11 +230,11 @@ function AddButton({ trackId }: { trackId: number }) {
       className="rounded-full bg-amber-500/90 px-3 py-1 text-sm font-medium text-stone-950 disabled:opacity-40"
       onClick={() =>
         void add(trackId)
-          .then(() => setNote('Added'))
-          .catch((err: unknown) => setNote(err instanceof Error ? err.message : 'Could not add'))
+          .then(() => setNote(t('added')))
+          .catch((err: unknown) => setNote(err instanceof Error ? err.message : t('couldNotAdd')))
       }
     >
-      {note || 'Add'}
+      {note || t('add')}
     </button>
   );
 }
@@ -238,6 +245,7 @@ function Art({ hash }: { hash: string | null }) {
 }
 
 function Folders() {
+  const { t } = useI18n();
   const [roots, setRoots] = useState<LibraryRoot[]>([]);
   const [rootId, setRootId] = useState<number | null>(null);
   const [dir, setDir] = useState('');
@@ -288,7 +296,7 @@ function Folders() {
       </div>
       <p className="text-sm text-amber-100/80">
         <button type="button" className="underline" onClick={() => setDir('')}>
-          Root
+          {t('root')}
         </button>
         {crumbs.map((crumb, index) => {
           const next = crumbs.slice(0, index + 1).join('/');
@@ -312,7 +320,7 @@ function Folders() {
             >
               {folder.name}{' '}
               <span className="text-amber-200/60">
-                {folder.trackCount} track{folder.trackCount === 1 ? '' : 's'}
+                {t('tracks', { n: folder.trackCount })}
               </span>
             </button>
           </li>
@@ -329,16 +337,17 @@ function Folders() {
 }
 
 function PartySettings() {
+  const { t } = useI18n();
   const [limit, setLimit] = useState('1');
   const [mode, setMode] = useState<'personal' | 'party'>('party');
   const [note, setNote] = useState('');
   return (
     <section className="mb-6 flex flex-col gap-2 rounded-2xl border border-amber-200/15 p-3">
-      <h2 className="text-lg">Party</h2>
+      <h2 className="text-lg">{t('party')}</h2>
       <div className="flex flex-wrap gap-2">
         <select className="rounded-lg bg-stone-900 px-2 py-2" value={mode} onChange={(event) => setMode(event.target.value as 'personal' | 'party')}>
-          <option value="party">Party</option>
-          <option value="personal">Personal</option>
+          <option value="party">{t('party')}</option>
+          <option value="personal">{t('personal')}</option>
         </select>
         <input className="w-24 rounded-lg bg-stone-900 px-2 py-2" value={limit} onChange={(event) => setLimit(event.target.value)} />
         <button
@@ -353,14 +362,14 @@ function PartySettings() {
                 queueMode: 'fair',
               }),
             })
-              .then(() => setNote('Saved'))
-              .catch((err: unknown) => setNote(err instanceof Error ? err.message : 'Could not save'))
+              .then(() => setNote(t('saved')))
+              .catch((err: unknown) => setNote(err instanceof Error ? err.message : t('couldNotSave')))
           }
         >
-          Save
+          {t('save')}
         </button>
       </div>
-      <p className="text-sm text-amber-100/70">{note || 'Songs waiting per guest. The one playing does not count.'}</p>
+      <p className="text-sm text-amber-100/70">{note || t('partyHint')}</p>
     </section>
   );
 }
@@ -571,6 +580,7 @@ function AdminLibrary() {
 }
 
 function Welcome({ onReady }: { onReady: () => void }) {
+  const { t } = useI18n();
   const [url, setUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
   const hosts = savedHosts();
@@ -578,17 +588,17 @@ function Welcome({ onReady }: { onReady: () => void }) {
   async function useTarget(raw: string) {
     const target = parseJoinUrl(raw);
     if (!target) {
-      setError('That is not a jukebox join link');
+      setError(t('notJoinLink'));
       return;
     }
     const hello = await fetch(`${target.apiBase}/api/hello`);
     if (!hello.ok) {
-      setError('Could not reach that computer');
+      setError(t('couldNotReach'));
       return;
     }
     const body = (await hello.json()) as HelloResponse;
     if (body.hostId !== target.hostId) {
-      setError('This code is for a different jukebox');
+      setError(t('wrongJukebox'));
       return;
     }
     rememberHost({ hostId: body.hostId, apiBase: target.apiBase, name: body.name, joinToken: target.joinToken });
@@ -598,6 +608,7 @@ function Welcome({ onReady }: { onReady: () => void }) {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
+      <LanguageToggle />
       <h1 className="text-3xl font-semibold text-amber-100">Hrvatko Jukebox</h1>
       <button
         type="button"
@@ -609,21 +620,21 @@ function Welcome({ onReady }: { onReady: () => void }) {
               const code = result.barcodes[0];
               const value = code?.rawValue || code?.displayValue;
               if (!value) {
-                setError('No code found');
+                setError(t('noCode'));
                 return;
               }
               return useTarget(value);
             })
-            .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Camera unavailable'));
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : t('cameraUnavailable')));
         }}
       >
-        Scan QR
+        {t('scanQr')}
       </button>
       <form
         className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          void useTarget(url).catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not connect'));
+          void useTarget(url).catch((err: unknown) => setError(err instanceof Error ? err.message : t('couldNotConnect')));
         }}
       >
         <input
@@ -633,7 +644,7 @@ function Welcome({ onReady }: { onReady: () => void }) {
           onChange={(event) => setUrl(event.target.value)}
         />
         <button type="submit" className="rounded-xl bg-stone-800 px-4 py-3">
-          Use this link
+          {t('useLink')}
         </button>
       </form>
       {hosts.length > 0 ? (
@@ -653,14 +664,16 @@ function Welcome({ onReady }: { onReady: () => void }) {
 }
 
 function Setup({ onDone }: { onDone: () => void }) {
+  const { t } = useI18n();
   const [password, setPassword] = useState('');
   const [musicPath, setMusicPath] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
-      <h1 className="text-3xl font-semibold text-amber-100">Set up this jukebox</h1>
-      <p className="text-sm text-amber-100/70">Choose an admin password on this computer. There is no default.</p>
+      <LanguageToggle />
+      <h1 className="text-3xl font-semibold text-amber-100">{t('setupTitle')}</h1>
+      <p className="text-sm text-amber-100/70">{t('setupHint')}</p>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
@@ -673,7 +686,7 @@ function Setup({ onDone }: { onDone: () => void }) {
               sessionStorage.setItem('hj.joinToken', result.joinToken);
               onDone();
             })
-            .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Setup failed'));
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : t('setupFailed')));
         }}
       >
         <input
@@ -681,20 +694,20 @@ function Setup({ onDone }: { onDone: () => void }) {
           required
           minLength={8}
           autoComplete="new-password"
-          placeholder="Admin password"
+          placeholder={t('adminPassword')}
           className="rounded-xl bg-stone-900 px-3 py-3"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
         <input
-          placeholder="Music folder (optional)"
+          placeholder={t('musicFolder')}
           className="rounded-xl bg-stone-900 px-3 py-3"
           value={musicPath}
           onChange={(event) => setMusicPath(event.target.value)}
         />
         {error ? <p className="text-sm text-red-200">{error}</p> : null}
         <button type="submit" className="rounded-xl bg-amber-500 px-4 py-3 font-medium text-stone-950">
-          Create admin
+          {t('createAdmin')}
         </button>
       </form>
     </main>
@@ -702,6 +715,7 @@ function Setup({ onDone }: { onDone: () => void }) {
 }
 
 function Join({ onDone }: { onDone: () => void }) {
+  const { t } = useI18n();
   const params = new URLSearchParams(location.search);
   const [joinToken, setJoinToken] = useState(params.get('t') || sessionStorage.getItem('hj.joinToken') || '');
   const [nickname, setNickname] = useState('');
@@ -709,7 +723,8 @@ function Join({ onDone }: { onDone: () => void }) {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
-      <h1 className="text-3xl font-semibold text-amber-100">Join the party</h1>
+      <LanguageToggle />
+      <h1 className="text-3xl font-semibold text-amber-100">{t('joinTitle')}</h1>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
@@ -723,12 +738,12 @@ function Join({ onDone }: { onDone: () => void }) {
               localStorage.setItem('hj.nickname', result.user.nickname);
               onDone();
             })
-            .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not join'));
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : t('couldNotJoin')));
         }}
       >
         <input
           required
-          placeholder="Join code"
+          placeholder={t('joinCode')}
           className="rounded-xl bg-stone-900 px-3 py-3"
           value={joinToken}
           onChange={(event) => setJoinToken(event.target.value)}
@@ -736,14 +751,14 @@ function Join({ onDone }: { onDone: () => void }) {
         <input
           required
           maxLength={24}
-          placeholder="Your name"
+          placeholder={t('yourName')}
           className="rounded-xl bg-stone-900 px-3 py-3"
           value={nickname}
           onChange={(event) => setNickname(event.target.value)}
         />
         {error ? <p className="text-sm text-red-200">{error}</p> : null}
         <button type="submit" className="rounded-xl bg-amber-500 px-4 py-3 font-medium text-stone-950">
-          Join
+          {t('join')}
         </button>
       </form>
     </main>
@@ -751,6 +766,7 @@ function Join({ onDone }: { onDone: () => void }) {
 }
 
 function AdminLogin() {
+  const { t } = useI18n();
   const isAdmin = useJukebox((state) => state.isAdmin);
   const reconnect = useJukebox((state) => state.reconnect);
   const [open, setOpen] = useState(false);
@@ -773,24 +789,24 @@ function AdminLogin() {
                 setOpen(false);
                 reconnect();
               })
-              .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Login failed'));
+              .catch((err: unknown) => setError(err instanceof Error ? err.message : t('loginFailed')));
           }}
         >
           <input
             type="password"
             required
-            placeholder="Admin password"
+            placeholder={t('adminPassword')}
             className="rounded-xl bg-stone-900 px-3 py-2"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
           <button type="submit" className="rounded-xl bg-amber-500 px-3 py-2 text-stone-950">
-            Sign in
+            {t('signIn')}
           </button>
         </form>
       ) : (
         <button type="button" className="text-sm text-amber-200/70" onClick={() => setOpen(true)}>
-          Admin
+          {t('admin')}
         </button>
       )}
       {error ? <p className="text-sm text-red-200">{error}</p> : null}

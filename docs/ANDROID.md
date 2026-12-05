@@ -4,6 +4,8 @@ The app id is `com.hrvatko.jukebox`. It is a Capacitor WebView around `apps/web/
 
 The phone talks to the PC over plain HTTP on the LAN. Capacitor is set to `androidScheme: 'http'` and `cleartext: true`, and the manifest sets `usesCleartextTraffic="true"`. A network-security config cannot whitelist a whole private IP range, so cleartext is allowed for the app. Do not put this APK on the public internet.
 
+Optional HTTPS is off unless the admin sets `https_enabled`. The host then generates a self-signed certificate whose SAN list includes `localhost`, `127.0.0.1`, and the current LAN addresses. A browser can continue past the warning. The APK will not trust that certificate by itself: Android does not give WebViews the user's installed CAs unless the app's network security config allows user CAs, and this project does not do that. To use HTTPS from the APK you would install the host certificate and change the app to trust user CAs, or keep using HTTP on the LAN. That APK path was not tried here.
+
 ## What was not run here
 
 This build machine has JDK 21 and does not have an Android SDK (`ANDROID_HOME` is unset). `./gradlew assembleDebug` was not run, and no APK was installed. The steps below are what to run on a Windows or macOS machine with Android Studio.

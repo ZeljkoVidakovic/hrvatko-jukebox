@@ -6,6 +6,7 @@ import fastifyStatic from '@fastify/static';
 import { helloResponseSchema } from '@hrvatko-jukebox/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { createContext, helloFrom, type BuildOptions, type HostContext } from '../context.js';
+import { certificateHosts, ensureCertificate } from '../https-cert.js';
 import { acquireInstanceLock } from '../instance-lock.js';
 import { choosePort } from '../listen.js';
 import { startTray, type TrayController } from '../tray.js';
@@ -30,12 +31,14 @@ declare module 'fastify' {
 
 export type { BuildOptions };
 
-export async function buildServer(options: BuildOptions = {}): Promise<FastifyInstance> {
+export async function buildServer(options: BuildOptions & { serveHttps?: boolean } = {}): Promise<FastifyInstance> {
   const ctx = createContext(options);
   await ctx.player.start();
   await ctx.output.restore();
   ctx.output.start();
-  const app = Fastify({ logger: false });
+  const https =
+    options.serveHttps && ctx.settings.get('https_enabled') ? await httpsCredentials(ctx) : undefined;
+  const app = Fastify({ logger: false, ...(https ? { https } : {}) });
   await app.register(cors, {
     origin: ['capacitor://localhost', 'http://localhost', 'https://localhost'],
     allowedHeaders: ['content-type', 'authorization', 'x-admin-token', 'x-user-token'],
@@ -106,8 +109,14 @@ function runningFromBuild(): boolean {
   return fileURLToPath(import.meta.url).includes(`${path.sep}dist${path.sep}`);
 }
 
+async function httpsCredentials(ctx: HostContext): Promise<{ key: Buffer; cert: Buffer }> {
+  const hosts = certificateHosts(ctx.net.candidates().map((item) => item.address));
+  const material = await ensureCertificate(ctx.paths.certDir, hosts);
+  return { key: Buffer.from(material.key), cert: Buffer.from(material.cert) };
+}
+
 export async function start(): Promise<void> {
-  const app = await buildServer();
+  const app = await buildServer({ serveHttps: true });
   const { config, settings, log, paths, net } = app.ctx;
   const lock = acquireInstanceLock(paths.dataDir);
   if (!lock.ok) {
@@ -140,11 +149,14 @@ export async function start(): Promise<void> {
     }, preferred, 20);
     settings.set('listen_port', port);
     net.setPort(port);
-    const scheme = 'http';
+    const scheme = settings.get('https_enabled') ? 'https' : 'http';
     log.info(`Hrvatko Jukebox listening on ${scheme}://${config.host}:${port}`);
+    void app.ctx.radio.maybeWeeklyRefetch().catch((error) => {
+      log.warn('weekly radio refetch failed', error);
+    });
     tray = await startTray({
       disabled: config.disableTray,
-      port,
+      origin: `${scheme}://localhost:${port}`,
       dataDir: paths.dataDir,
       log,
       onQuit: () => {

@@ -10,6 +10,7 @@ import type { LiveHub } from './hub.js';
 import { LiveRelay } from './live-relay.js';
 import type { PlayerService } from './player.js';
 import type { QueueService } from './queue.js';
+import { weeklyRefetchDue } from './radio-schedule.js';
 import type { SettingsService } from './settings.js';
 import type { StreamTokens } from './stream-token.js';
 
@@ -150,6 +151,24 @@ export class RadioService {
       this.hub.broadcast({ type: 'radio.fetch.progress', sourceId: id, status: 'error', error: message }, 'admin');
     }
     return this.source(id);
+  }
+
+  async maybeWeeklyRefetch(now = Date.now()): Promise<boolean> {
+    const raw = this.settings.raw('radio_weekly_checked_at');
+    const parsed = raw == null ? null : Number(raw);
+    const lastCheckedAt = parsed != null && Number.isFinite(parsed) ? parsed : null;
+    if (
+      !weeklyRefetchDue({
+        enabled: this.settings.get('radio_weekly_refetch'),
+        lastCheckedAt,
+        now,
+      })
+    ) {
+      return false;
+    }
+    this.settings.setRaw('radio_weekly_checked_at', now);
+    await this.refetchAll();
+    return true;
   }
 
   async refetchAll(): Promise<void> {

@@ -24,6 +24,11 @@ export function registerPlayerRoutes(app: FastifyInstance, ctx: HostContext): vo
     return { playback: ctx.player.view(), queue: ctx.queue.list() };
   });
 
+  app.post('/api/admin/player/previous', { config: { auth: 'admin' } }, async () => {
+    await ctx.player.previous();
+    return { playback: ctx.player.view(), queue: ctx.queue.list() };
+  });
+
   app.post('/api/admin/player/seek', { config: { auth: 'admin' } }, async (request) => {
     const body = seekBodySchema.parse(request.body);
     await ctx.player.seek(body.positionMs);
