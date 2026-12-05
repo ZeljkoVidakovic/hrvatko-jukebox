@@ -208,7 +208,7 @@ export class QueueService {
     }
     const createdId = this.insertQueued(actor, trackId, userId);
     const playing = this.current();
-    if (!playing) await this.player?.playItem(createdId);
+    if (!playing && this.settings.get('player_mode') !== 'radio') await this.player?.playItem(createdId);
     this.publish();
     const row = this.byId(createdId);
     if (!row) throw new HttpError(500, 'INTERNAL', 'Queue item disappeared');

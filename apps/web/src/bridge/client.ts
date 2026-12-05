@@ -28,6 +28,10 @@ export class BrowserBridge {
     };
     this.socket.onmessage = (event) => {
       const message = JSON.parse(String(event.data)) as { type?: string; url?: string; itemId?: number; startMs?: number };
+      if (message.type === 'radio' && message.url) {
+        this.audio.src = message.url;
+        void this.audio.play().catch(() => undefined);
+      }
       if (message.type === 'prefetch' && message.url) {
         const warm = new Audio();
         warm.preload = 'auto';

@@ -100,6 +100,10 @@ export class BridgeService {
     return true;
   }
 
+  playRadio(url: string): void {
+    this.send({ type: 'radio', url, meta: {} });
+  }
+
   take(itemId: number, startMs: number): void {
     const file = this.queue.trackFile(itemId);
     if (!file) return;

@@ -5,10 +5,11 @@ import { absoluteUrl, adminToken, api, apiBase, userToken, type LibraryRoot, typ
 import { BrowserBridge } from './bridge/client';
 import { forgetHost, isNativeApp, rememberHost, savedHosts } from './native';
 import { NowPlaying } from './components/NowPlaying';
+import { RadioPanel } from './radio/RadioPanel';
 import { VirtualList } from './components/VirtualList';
 import { useJukebox } from './state/store';
 
-type Tab = 'library' | 'folders' | 'upload' | 'admin';
+type Tab = 'library' | 'folders' | 'upload' | 'radio' | 'admin';
 
 export function App() {
   const [tab, setTab] = useState<Tab>('library');
@@ -17,6 +18,9 @@ export function App() {
   const [joined, setJoined] = useState(() => Boolean(userToken()));
   const connect = useJukebox((state) => state.connect);
   const isAdmin = useJukebox((state) => state.isAdmin);
+  const radioMode = useJukebox((state) => state.radioMode);
+  const radioName = useJukebox((state) => state.radioName);
+  const radioIcy = useJukebox((state) => state.radioIcy);
 
   useEffect(() => {
     api<HelloResponse>('/api/hello')
@@ -61,7 +65,7 @@ export function App() {
         </p>
       </header>
       <nav className="mb-4 flex gap-2">
-        {(['library', 'folders', 'upload', ...(isAdmin || adminToken() ? (['admin'] as const) : [])] as Tab[]).map((item) => (
+        {(['library', 'folders', 'upload', ...(isAdmin || adminToken() ? (['radio', 'admin'] as const) : [])] as Tab[]).map((item) => (
           <button
             key={item}
             type="button"
@@ -75,6 +79,15 @@ export function App() {
       {tab === 'library' ? <LibrarySearch /> : null}
       {tab === 'folders' ? <Folders /> : null}
       {tab === 'upload' ? <Uploads /> : null}
+      {radioMode === 'radio' ? (
+        <p className="mb-4 rounded-xl bg-amber-950/60 px-3 py-2 text-sm text-amber-100">
+          📻 Radio: {radioName || 'station'} — {radioIcy || 'waiting for the title'}
+          <span className="mt-1 block text-amber-100/70">
+            The queue is on hold. Songs you add wait until the host goes back to the queue. If you are already at your limit, you cannot add another until then.
+          </span>
+        </p>
+      ) : null}
+      {tab === 'radio' ? <RadioPanel /> : null}
       {tab === 'admin' ? (
         <>
           <PartySettings />

@@ -10,6 +10,9 @@ interface JukeboxState {
   connected: boolean;
   isAdmin: boolean;
   quota: QuotaView | null;
+  radioMode: 'queue' | 'radio';
+  radioName: string | null;
+  radioIcy: string | null;
   connect: () => void;
   reconnect: () => void;
   add: (trackId: number) => Promise<void>;
@@ -30,6 +33,9 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
   connected: false,
   isAdmin: Boolean(adminToken()),
   quota: null,
+  radioMode: 'queue',
+  radioName: null,
+  radioIcy: null,
   connect: () => {
     if (socket && socket.readyState <= 1) return;
     const base = apiBase();
@@ -56,6 +62,10 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
         queue?: { rev: number; items: QueueItemView[]; nowPlaying: QueueItemView | null };
         playback?: PlaybackView;
         quota?: QuotaView | null;
+        mode?: 'queue' | 'radio';
+        name?: string | null;
+        icyTitle?: string | null;
+        state?: string;
       };
       if (message.type === 'state.snapshot' && message.queue) {
         set({
@@ -72,6 +82,14 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
         set({ playback: message as unknown as PlaybackView });
       }
       if (message.type === 'quota.updated' && message.quota) set({ quota: message.quota });
+      if (message.type === 'player.mode' && message.mode) set({ radioMode: message.mode });
+      if (message.type === 'radio.nowPlaying') {
+        set({
+          radioMode: message.state === 'stopped' ? 'queue' : 'radio',
+          radioName: message.name ?? null,
+          radioIcy: message.icyTitle ?? null,
+        });
+      }
       if (message.type === 'state.snapshot' && message.quota) set({ quota: message.quota });
     };
   },

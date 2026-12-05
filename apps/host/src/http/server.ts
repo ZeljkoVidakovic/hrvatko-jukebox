@@ -7,6 +7,7 @@ import { errorBody } from './errors.js';
 import { registerAuth, type RouteRecord } from './hooks/auth.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerBridgeRoutes } from './routes/bridge.js';
+import { registerRadioRoutes } from './routes/radio.js';
 import { registerLibraryRoutes } from './routes/library.js';
 import { registerMediaRoutes } from './routes/media.js';
 import { registerPublicRoutes } from './routes/public.js';
@@ -70,8 +71,10 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   registerMediaRoutes(app, ctx);
   await registerWebsocket(app, ctx);
   registerBridgeRoutes(app, ctx);
+  registerRadioRoutes(app, ctx);
 
   app.addHook('onClose', async () => {
+    ctx.radio.close();
     ctx.output.stop();
     ctx.library.close();
     await ctx.player.stop();

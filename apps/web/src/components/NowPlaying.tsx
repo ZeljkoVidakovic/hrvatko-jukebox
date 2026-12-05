@@ -11,6 +11,9 @@ export function NowPlaying() {
   const next = useJukebox((state) => state.next);
   const volume = useJukebox((state) => state.volume);
   const isAdmin = useJukebox((state) => state.isAdmin);
+  const radioMode = useJukebox((state) => state.radioMode);
+  const radioName = useJukebox((state) => state.radioName);
+  const radioIcy = useJukebox((state) => state.radioIcy);
   const track = now?.track;
   const duration = playback?.durationMs || track?.durationMs || 0;
   const position = playback?.positionMs ?? 0;
@@ -21,7 +24,21 @@ export function NowPlaying() {
 
   useEffect(() => {
     const element = audio.current;
-    if (!listen || !element || !trackId) return;
+    if (!listen || !element) return;
+    if (radioMode === 'radio') {
+      let cancelled = false;
+      void api<{ listenPath: string }>('/api/radio/now')
+        .then((now) => {
+          if (cancelled) return;
+          element.src = absoluteUrl(now.listenPath);
+          void element.play().catch(() => undefined);
+        })
+        .catch(() => undefined);
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (!trackId) return;
     let cancelled = false;
     void api<{ token: string }>(`/api/stream-token/${trackId}`)
       .then((signed) => {
@@ -36,7 +53,7 @@ export function NowPlaying() {
     return () => {
       cancelled = true;
     };
-  }, [listen, trackId]);
+  }, [listen, radioMode, trackId]);
 
   useEffect(() => {
     const element = audio.current;
@@ -55,8 +72,10 @@ export function NowPlaying() {
           <div className="h-14 w-14 rounded-lg bg-amber-950" />
         )}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-lg font-medium">{track?.title || 'Nothing playing'}</p>
-          <p className="truncate text-sm text-amber-100/70">{track?.artist || 'Add a song from the library'}</p>
+          <p className="truncate text-lg font-medium">{radioMode === 'radio' ? radioName || 'Radio' : track?.title || 'Nothing playing'}</p>
+          <p className="truncate text-sm text-amber-100/70">
+            {radioMode === 'radio' ? radioIcy || 'Live' : track?.artist || 'Add a song from the library'}
+          </p>
         </div>
         <button
           type="button"

@@ -10,7 +10,8 @@ import type { SettingsService } from './settings.js';
 export class PlayerService {
   private mpv: MpvIpc | null = null;
   private queue: QueueService | null = null;
-  private bridge: { take(itemId: number, startMs: number): void } | null = null;
+  private bridge: { take(itemId: number, startMs: number): void; playRadio?: (url: string) => void } | null = null;
+  private radioHooks: { onStreamError: () => void; onIcy: (title: string) => void; onAdopt?: () => void } | null = null;
   private expectingStop = false;
   private fileLoaded = false;
   private currentItemId: number | null = null;
@@ -44,8 +45,50 @@ export class PlayerService {
     this.queue = queue;
   }
 
-  attachBridge(bridge: { take(itemId: number, startMs: number): void }): void {
+  attachBridge(bridge: { take(itemId: number, startMs: number): void; playRadio?: (url: string) => void }): void {
     this.bridge = bridge;
+  }
+
+  attachRadio(hooks: { onStreamError: () => void; onIcy: (title: string) => void; onAdopt?: () => void }): void {
+    this.radioHooks = hooks;
+  }
+
+  position(): number {
+    return this.positionMs;
+  }
+
+  bridgeRadio(url: string): void {
+    this.bridge?.playRadio?.(url);
+  }
+
+  async playUrl(url: string): Promise<void> {
+    if (!/^https?:\/\//i.test(url)) return;
+    this.paused = false;
+    if (!this.available || !this.mpv) return;
+    this.expectingStop = this.fileLoaded;
+    try {
+      await this.mpv.command(['loadfile', url, 'replace']);
+      this.fileLoaded = true;
+    } catch (error) {
+      this.log.warn('radio load failed', error);
+      this.radioHooks?.onStreamError();
+    }
+  }
+
+  async resumeInterrupted(): Promise<void> {
+    const playing = this.queue?.current();
+    if (playing) {
+      this.currentItemId = playing.id;
+      this.positionMs = playing.position_ms;
+      this.paused = false;
+      await this.loadItem(playing.id, playing.position_ms);
+      this.queue?.publish();
+      this.broadcastTick();
+      return;
+    }
+    const next = this.queue?.nextQueuedId();
+    if (next) await this.playItem(next);
+    else await this.idle();
   }
 
   async start(): Promise<void> {
@@ -231,6 +274,10 @@ export class PlayerService {
   }
 
   async adoptOutputMode(): Promise<void> {
+    if (this.settings.get('player_mode') === 'radio') {
+      this.radioHooks?.onAdopt?.();
+      return;
+    }
     if (this.settings.get('output_mode') === 'bridge') {
       if (this.clientTimer) clearTimeout(this.clientTimer);
       await this.mpv?.command(['set_property', 'pause', true]);
@@ -315,6 +362,10 @@ export class PlayerService {
 
   private async onMessage(message: MpvEvent): Promise<void> {
     if (message.event === 'end-file') {
+      if (this.settings.get('player_mode') === 'radio') {
+        if (message.reason === 'error') this.radioHooks?.onStreamError();
+        return;
+      }
       if (this.previewing && message.reason !== 'stop') {
         this.previewing = false;
         if (this.currentItemId != null) await this.loadItem(this.currentItemId, this.positionMs);
@@ -352,6 +403,11 @@ export class PlayerService {
     }
     if (message.event === 'property-change' && message.name === 'pause') {
       this.paused = Boolean(message.data);
+    }
+    if (message.event === 'property-change' && message.name === 'metadata' && message.data && typeof message.data === 'object') {
+      const data = message.data as Record<string, unknown>;
+      const title = data['icy-title'] || data['icy-name'];
+      if (typeof title === 'string' && title) this.radioHooks?.onIcy(title);
     }
   }
 

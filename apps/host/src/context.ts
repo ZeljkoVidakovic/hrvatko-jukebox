@@ -14,6 +14,7 @@ import { NetService } from './services/net.js';
 import { OutputService } from './services/output.js';
 import { PlayerService } from './services/player.js';
 import { QueueService } from './services/queue.js';
+import { RadioService } from './services/radio.js';
 import { StreamTokens } from './services/stream-token.js';
 import { UploadService } from './services/uploads.js';
 import { SettingsService } from './services/settings.js';
@@ -42,6 +43,7 @@ export interface HostContext {
   uploads: UploadService;
   tokens: StreamTokens;
   bridge: BridgeService;
+  radio: RadioService;
   hostId: string;
   version: string;
 }
@@ -98,6 +100,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
   const tokens = new StreamTokens(settings);
   const bridge = new BridgeService(queue, player, settings, tokens, net, hub, config.port);
   player.attachBridge(bridge);
+  const radio = new RadioService(db, settings, hub, queue, player, tokens, paths.radioIconsDir, readVersion());
   return {
     db,
     paths,
@@ -115,6 +118,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
     uploads,
     tokens,
     bridge,
+    radio,
     hostId,
     version: readVersion(),
   };
