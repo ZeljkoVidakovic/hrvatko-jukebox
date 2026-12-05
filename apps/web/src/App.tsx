@@ -1,54 +1,320 @@
 import type { HelloResponse } from '@hrvatko-jukebox/shared';
 import { useEffect, useState } from 'react';
+import { api, type LibraryRoot, type Track } from './api';
+import { VirtualList } from './components/VirtualList';
+
+type Tab = 'library' | 'folders' | 'admin';
 
 export function App() {
+  const [tab, setTab] = useState<Tab>('library');
   const [hello, setHello] = useState<HelloResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    fetch('/api/hello')
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return (await res.json()) as HelloResponse;
-      })
-      .then((body) => {
-        if (!cancelled) setHello(body);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'unreachable');
-      });
-    return () => {
-      cancelled = true;
-    };
+    api<HelloResponse>('/api/hello')
+      .then(setHello)
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Host unreachable'));
   }, []);
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-6 px-6 py-10">
-      <p className="text-xs tracking-[0.28em] text-amber-200/70 uppercase">LAN jukebox</p>
-      <h1 className="text-4xl font-semibold text-amber-100">Hrvatko Jukebox</h1>
-      <p className="text-amber-50/80">
-        The host is starting up. This screen only checks that the web app can reach it.
-      </p>
-      {error ? (
-        <p className="rounded-lg border border-red-400/40 bg-red-950/40 px-4 py-3 text-red-100">
-          Host unreachable ({error}). Start it with <code>pnpm dev</code> on port 8787.
+    <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 py-6">
+      <header className="mb-5 flex items-end justify-between gap-4">
+        <div>
+          <p className="text-xs tracking-[0.28em] text-amber-200/70 uppercase">LAN jukebox</p>
+          <h1 className="text-3xl font-semibold text-amber-100">Hrvatko Jukebox</h1>
+        </div>
+        <p className="text-right text-xs text-amber-50/70">
+          {error ? error : hello ? `${hello.name} · ${hello.version}` : 'Connecting…'}
         </p>
-      ) : null}
-      {hello ? (
-        <dl className="grid grid-cols-[8rem_1fr] gap-y-2 rounded-xl border border-amber-200/20 bg-amber-950/30 p-4 text-sm">
-          <dt className="text-amber-200/70">Name</dt>
-          <dd>{hello.name}</dd>
-          <dt className="text-amber-200/70">Version</dt>
-          <dd>{hello.version}</dd>
-          <dt className="text-amber-200/70">Host id</dt>
-          <dd className="break-all font-mono text-xs">{hello.hostId}</dd>
-          <dt className="text-amber-200/70">Party</dt>
-          <dd>{hello.partyMode}</dd>
-          <dt className="text-amber-200/70">Setup</dt>
-          <dd>{hello.setupRequired ? 'required' : 'done'}</dd>
-        </dl>
-      ) : null}
-    </main>
+      </header>
+      <nav className="mb-4 flex gap-2">
+        {(['library', 'folders', 'admin'] as const).map((item) => (
+          <button
+            key={item}
+            type="button"
+            className={`rounded-full px-4 py-2 text-sm capitalize ${tab === item ? 'bg-amber-500 text-stone-950' : 'bg-amber-950/50 text-amber-100'}`}
+            onClick={() => setTab(item)}
+          >
+            {item}
+          </button>
+        ))}
+      </nav>
+      {tab === 'library' ? <LibrarySearch /> : null}
+      {tab === 'folders' ? <Folders /> : null}
+      {tab === 'admin' ? <AdminLibrary /> : null}
+    </div>
+  );
+}
+
+function LibrarySearch() {
+  const [q, setQ] = useState('');
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [note, setNote] = useState('');
+
+  async function search(next = q) {
+    const data = await api<{ tracks: Track[]; total: number }>(
+      `/api/library/search?q=${encodeURIComponent(next)}&limit=100`,
+    );
+    setTracks(data.tracks);
+    setNote(`${data.total} track${data.total === 1 ? '' : 's'}`);
+  }
+
+  useEffect(() => {
+    void search('').catch((err: unknown) => setNote(err instanceof Error ? err.message : 'Search failed'));
+  }, []);
+
+  return (
+    <section className="flex flex-col gap-3">
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void search().catch((err: unknown) => setNote(err instanceof Error ? err.message : 'Search failed'));
+        }}
+      >
+        <input
+          value={q}
+          onChange={(event) => setQ(event.target.value)}
+          placeholder="Search title, artist, album — diacritics optional"
+          className="flex-1 rounded-xl border border-amber-200/20 bg-stone-950 px-3 py-3 text-amber-50 outline-none"
+        />
+        <button type="submit" className="rounded-xl bg-amber-500 px-4 font-medium text-stone-950">
+          Search
+        </button>
+      </form>
+      <p className="text-xs text-amber-200/70">{note}</p>
+      <VirtualList
+        items={tracks}
+        rowHeight={64}
+        height={480}
+        keyOf={(track) => track.id}
+        render={(track) => (
+          <div className="flex h-full items-center gap-3">
+            <Art hash={track.artHash} />
+            <div className="min-w-0">
+              <p className="truncate font-medium">{track.title}</p>
+              <p className="truncate text-sm text-amber-100/70">
+                {track.artist || 'Unknown artist'}
+                {track.album ? ` · ${track.album}` : ''}
+              </p>
+            </div>
+          </div>
+        )}
+      />
+    </section>
+  );
+}
+
+function Art({ hash }: { hash: string | null }) {
+  if (!hash) return <div className="h-10 w-10 shrink-0 rounded bg-amber-950" />;
+  return <img alt="" src={`/api/art/${hash}`} className="h-10 w-10 shrink-0 rounded object-cover" />;
+}
+
+function Folders() {
+  const [roots, setRoots] = useState<LibraryRoot[]>([]);
+  const [rootId, setRootId] = useState<number | null>(null);
+  const [dir, setDir] = useState('');
+  const [subfolders, setSubfolders] = useState<{ name: string; trackCount: number }[]>([]);
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<{ roots: LibraryRoot[] }>('/api/library/roots')
+      .then((data) => {
+        setRoots(data.roots);
+        if (data.roots[0]) setRootId(data.roots[0].id);
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Failed'));
+  }, []);
+
+  useEffect(() => {
+    if (rootId == null) return;
+    api<{ subfolders: { name: string; trackCount: number }[]; tracks: Track[] }>(
+      `/api/library/folders?rootId=${rootId}&dir=${encodeURIComponent(dir)}`,
+    )
+      .then((data) => {
+        setSubfolders(data.subfolders);
+        setTracks(data.tracks);
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Failed'));
+  }, [rootId, dir]);
+
+  const crumbs = dir ? dir.split('/') : [];
+
+  return (
+    <section className="flex flex-col gap-3">
+      {error ? <p className="text-red-200">{error}</p> : null}
+      <div className="flex flex-wrap gap-2 text-sm">
+        {roots.map((root) => (
+          <button
+            key={root.id}
+            type="button"
+            className={`rounded-full px-3 py-1 ${rootId === root.id ? 'bg-amber-500 text-stone-950' : 'bg-stone-900'}`}
+            onClick={() => {
+              setRootId(root.id);
+              setDir('');
+            }}
+          >
+            {root.label || root.path}
+          </button>
+        ))}
+      </div>
+      <p className="text-sm text-amber-100/80">
+        <button type="button" className="underline" onClick={() => setDir('')}>
+          Root
+        </button>
+        {crumbs.map((crumb, index) => {
+          const next = crumbs.slice(0, index + 1).join('/');
+          return (
+            <span key={next}>
+              {' / '}
+              <button type="button" className="underline" onClick={() => setDir(next)}>
+                {crumb}
+              </button>
+            </span>
+          );
+        })}
+      </p>
+      <ul className="flex flex-col gap-2">
+        {subfolders.map((folder) => (
+          <li key={folder.name}>
+            <button
+              type="button"
+              className="w-full rounded-xl bg-stone-900 px-3 py-3 text-left"
+              onClick={() => setDir(dir ? `${dir}/${folder.name}` : folder.name)}
+            >
+              {folder.name}{' '}
+              <span className="text-amber-200/60">
+                {folder.trackCount} track{folder.trackCount === 1 ? '' : 's'}
+              </span>
+            </button>
+          </li>
+        ))}
+        {tracks.map((track) => (
+          <li key={track.id} className="rounded-xl border border-amber-200/10 px-3 py-2">
+            <p>{track.title}</p>
+            <p className="text-sm text-amber-100/60">{track.artist}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function AdminLibrary() {
+  const [roots, setRoots] = useState<LibraryRoot[]>([]);
+  const [browsePath, setBrowsePath] = useState<string | undefined>(undefined);
+  const [dirs, setDirs] = useState<{ name: string; path: string }[]>([]);
+  const [current, setCurrent] = useState('');
+  const [parent, setParent] = useState<string | null>(null);
+  const [progress, setProgress] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  async function refresh() {
+    const data = await api<{ roots: LibraryRoot[] }>('/api/admin/library/roots');
+    setRoots(data.roots);
+  }
+
+  async function loadBrowse(next?: string) {
+    const query = next ? `?path=${encodeURIComponent(next)}` : '';
+    const data = await api<{ path: string; parent: string | null; dirs: { name: string; path: string }[] }>(
+      `/api/admin/fs/browse${query}`,
+    );
+    setCurrent(data.path);
+    setParent(data.parent);
+    setDirs(data.dirs);
+    setBrowsePath(data.path);
+  }
+
+  useEffect(() => {
+    void refresh().catch((err: unknown) => setError(err instanceof Error ? err.message : 'Failed'));
+    void loadBrowse().catch(() => undefined);
+  }, []);
+
+  async function addCurrent() {
+    if (!browsePath) return;
+    await api('/api/admin/library/roots', {
+      method: 'POST',
+      body: JSON.stringify({ path: browsePath }),
+    });
+    await refresh();
+    setProgress('Folder added. Scanning…');
+    await poll();
+  }
+
+  async function rescan() {
+    await api('/api/admin/library/rescan', { method: 'POST', body: '{}' });
+    setProgress('Scanning…');
+    await poll();
+  }
+
+  async function poll() {
+    for (let i = 0; i < 60; i += 1) {
+      const scan = await api<{ running: boolean; scanned: number; added: number; error: string | null }>(
+        '/api/admin/library/scan',
+      );
+      setProgress(
+        scan.error
+          ? scan.error
+          : scan.running
+            ? `Scanning… ${scan.scanned} files`
+            : `Scan finished. ${scan.added} new, ${scan.scanned} seen.`,
+      );
+      if (!scan.running) return;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-4">
+      {error ? <p className="text-red-200">{error}</p> : null}
+      <p className="text-sm text-amber-100/80">
+        Choose a music folder on this computer. The browser cannot see real paths, so this list comes from the host.
+      </p>
+      <div className="rounded-xl border border-amber-200/15 p-3">
+        <p className="mb-2 truncate text-sm text-amber-200/80">{current || 'This computer'}</p>
+        <div className="mb-2 flex gap-2">
+          {parent ? (
+            <button type="button" className="rounded-lg bg-stone-800 px-3 py-1 text-sm" onClick={() => void loadBrowse(parent)}>
+              Up
+            </button>
+          ) : null}
+          <button type="button" className="rounded-lg bg-amber-500 px-3 py-1 text-sm text-stone-950" onClick={() => void addCurrent()}>
+            Add this folder
+          </button>
+        </div>
+        <ul className="max-h-56 overflow-auto">
+          {dirs.map((dir) => (
+            <li key={dir.path}>
+              <button type="button" className="w-full py-1 text-left text-sm hover:text-amber-300" onClick={() => void loadBrowse(dir.path)}>
+                {dir.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <button type="button" className="self-start rounded-xl bg-stone-800 px-4 py-2" onClick={() => void rescan()}>
+        Rescan all
+      </button>
+      <p className="text-sm text-amber-100/70">{progress}</p>
+      <ul className="flex flex-col gap-2">
+        {roots.map((root) => (
+          <li key={root.id} className="flex items-center justify-between gap-3 rounded-xl bg-stone-900 px-3 py-2 text-sm">
+            <span className="min-w-0 truncate">
+              {root.label} <span className="text-amber-200/50">{root.path}</span>
+            </span>
+            <button
+              type="button"
+              className="text-red-200"
+              onClick={() =>
+                void api(`/api/admin/library/roots/${root.id}`, { method: 'DELETE' }).then(() => refresh())
+              }
+            >
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

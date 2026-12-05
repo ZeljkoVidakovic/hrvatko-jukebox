@@ -1,0 +1,513 @@
+import { watch, type FSWatcher } from 'chokidar';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { DB } from '../db/index.js';
+import { HttpError } from '../http/errors.js';
+import type { Logger } from '../logger.js';
+import { artHash, imageMime, readTags } from './metadata.js';
+import { fallbackNames, relativeParts, walkAudioFiles } from './scanner.js';
+
+export interface LibraryRoot {
+  id: number;
+  path: string;
+  label: string | null;
+  kind: 'folder' | 'uploads';
+  enabled: number;
+  lastScanAt: number | null;
+  lastScanStatus: string | null;
+}
+
+export interface TrackRow {
+  id: number;
+  root_id: number;
+  rel_path: string;
+  rel_dir: string;
+  size: number;
+  mtime_ms: number;
+  sha256: string | null;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  album_artist: string | null;
+  track_no: number | null;
+  disc_no: number | null;
+  year: number | null;
+  genre: string | null;
+  duration_ms: number | null;
+  codec: string | null;
+  bitrate: number | null;
+  art_hash: string | null;
+  uploaded_by: string | null;
+  added_at: number;
+  missing: number;
+}
+
+export interface ScanProgress {
+  running: boolean;
+  rootId: number | null;
+  scanned: number;
+  total: number | null;
+  added: number;
+  updated: number;
+  skipped: number;
+  missing: number;
+  error: string | null;
+}
+
+export interface ScanCounts {
+  added: number;
+  updated: number;
+  skipped: number;
+  missing: number;
+  scanned: number;
+}
+
+const EMPTY_PROGRESS: ScanProgress = {
+  running: false,
+  rootId: null,
+  scanned: 0,
+  total: null,
+  added: 0,
+  updated: 0,
+  skipped: 0,
+  missing: 0,
+  error: null,
+};
+
+export class LibraryService {
+  progress: ScanProgress = { ...EMPTY_PROGRESS };
+  private watchers = new Map<number, FSWatcher>();
+  private timers = new Map<number, NodeJS.Timeout>();
+
+  constructor(
+    private readonly db: DB,
+    private readonly artDir: string,
+    private readonly log: Logger,
+    private readonly disableWatch: boolean,
+  ) {}
+
+  close(): void {
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    for (const watcher of this.watchers.values()) void watcher.close();
+    this.watchers.clear();
+  }
+
+  listRoots(): LibraryRoot[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, path, label, kind, enabled, last_scan_at AS lastScanAt, last_scan_status AS lastScanStatus
+         FROM library_roots ORDER BY id`,
+      )
+      .all() as LibraryRoot[];
+    return rows;
+  }
+
+  addRoot(folder: string, label?: string, kind: 'folder' | 'uploads' = 'folder'): LibraryRoot {
+    const resolved = path.resolve(folder);
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
+      throw new HttpError(400, 'VALIDATION', 'Path is not a directory on the host');
+    }
+    const info = this.db
+      .prepare(
+        `INSERT INTO library_roots(path, label, kind, enabled) VALUES (?, ?, ?, 1)
+         ON CONFLICT(path) DO UPDATE SET label = coalesce(excluded.label, library_roots.label), enabled = 1
+         RETURNING id`,
+      )
+      .get(resolved, label?.trim() || path.basename(resolved), kind) as { id: number };
+    this.watchRoot(info.id, resolved);
+    return this.listRoots().find((root) => root.id === info.id)!;
+  }
+
+  removeRoot(id: number): void {
+    const watcher = this.watchers.get(id);
+    if (watcher) void watcher.close();
+    this.watchers.delete(id);
+    const result = this.db.prepare('DELETE FROM library_roots WHERE id = ?').run(id);
+    if (result.changes === 0) throw new HttpError(404, 'NOT_FOUND', 'Library root not found');
+  }
+
+  watchAll(): void {
+    if (this.disableWatch) return;
+    for (const root of this.listRoots()) {
+      if (root.enabled) this.watchRoot(root.id, root.path);
+    }
+  }
+
+  private watchRoot(id: number, folder: string): void {
+    if (this.disableWatch || this.watchers.has(id)) return;
+    const watcher = watch(folder, {
+      ignoreInitial: true,
+      awaitWriteFinish: { stabilityThreshold: 400, pollInterval: 100 },
+      ignored: (watched) => path.basename(watched).startsWith('.'),
+    });
+    const schedule = () => {
+      const prev = this.timers.get(id);
+      if (prev) clearTimeout(prev);
+      this.timers.set(
+        id,
+        setTimeout(() => {
+          void this.scanRoot(id).catch((error: unknown) => {
+            this.log.warn('watch rescan failed', { id, error });
+          });
+        }, 500),
+      );
+    };
+    watcher.on('add', schedule).on('change', schedule).on('unlink', schedule);
+    this.watchers.set(id, watcher);
+  }
+
+  async scanMany(ids: number[]): Promise<void> {
+    if (this.progress.running) throw new HttpError(409, 'CONFLICT', 'A scan is already running');
+    this.progress = { ...EMPTY_PROGRESS, running: true, rootId: ids[0] ?? null };
+    try {
+      for (const id of ids) {
+        await this.scanRoot(id, true);
+      }
+    } catch (error) {
+      this.progress.error = error instanceof Error ? error.message : 'Scan failed';
+      this.log.error('scan failed', error);
+    } finally {
+      this.progress.running = false;
+    }
+  }
+
+  async scanRoot(rootId: number, nested = false): Promise<ScanCounts> {
+    const root = this.db.prepare('SELECT * FROM library_roots WHERE id = ?').get(rootId) as
+      | { id: number; path: string; enabled: number }
+      | undefined;
+    if (!root) throw new HttpError(404, 'NOT_FOUND', 'Library root not found');
+    if (!nested) {
+      if (this.progress.running) throw new HttpError(409, 'CONFLICT', 'A scan is already running');
+      this.progress = { ...EMPTY_PROGRESS, running: true, rootId };
+    }
+    const counts: ScanCounts = { added: 0, updated: 0, skipped: 0, missing: 0, scanned: 0 };
+    try {
+      if (!fs.existsSync(root.path)) {
+        const marked = this.db
+          .prepare('UPDATE tracks SET missing = 1 WHERE root_id = ? AND missing = 0')
+          .run(rootId);
+        counts.missing = marked.changes;
+        this.db
+          .prepare(`UPDATE library_roots SET last_scan_at = ?, last_scan_status = 'offline' WHERE id = ?`)
+          .run(Date.now(), rootId);
+        return counts;
+      }
+      const files = await walkAudioFiles(root.path);
+      this.progress.total = (this.progress.total ?? 0) + files.length;
+      const seen = new Set<string>();
+      for (const file of files) {
+        const result = await this.ingest(root.id, root.path, file);
+        seen.add(result.relPath);
+        counts.scanned += 1;
+        counts[result.action] += 1;
+        this.progress.scanned += 1;
+        this.progress[result.action] += 1;
+        if (counts.scanned % 25 === 0) await new Promise((resolve) => setImmediate(resolve));
+      }
+      const existing = this.db
+        .prepare('SELECT id, rel_path FROM tracks WHERE root_id = ? AND missing = 0')
+        .all(rootId) as { id: number; rel_path: string }[];
+      const markMissing = this.db.prepare('UPDATE tracks SET missing = 1 WHERE id = ?');
+      const hide = this.db.transaction(() => {
+        for (const row of existing) {
+          if (!seen.has(row.rel_path)) {
+            markMissing.run(row.id);
+            counts.missing += 1;
+            this.progress.missing += 1;
+          }
+        }
+      });
+      hide();
+      this.db
+        .prepare(`UPDATE library_roots SET last_scan_at = ?, last_scan_status = 'ok' WHERE id = ?`)
+        .run(Date.now(), rootId);
+      return counts;
+    } finally {
+      if (!nested) this.progress.running = false;
+    }
+  }
+
+  private async ingest(
+    rootId: number,
+    rootPath: string,
+    file: string,
+  ): Promise<{ relPath: string; action: 'added' | 'updated' | 'skipped' }> {
+    const stat = fs.statSync(file);
+    const { relPath, relDir } = relativeParts(rootPath, file);
+    const current = this.db
+      .prepare('SELECT id, size, mtime_ms FROM tracks WHERE root_id = ? AND rel_path = ?')
+      .get(rootId, relPath) as { id: number; size: number; mtime_ms: number } | undefined;
+    if (current && current.size === stat.size && current.mtime_ms === Math.round(stat.mtimeMs)) {
+      if (this.db.prepare('SELECT missing FROM tracks WHERE id = ?').get(current.id) as { missing: number }) {
+        this.db.prepare('UPDATE tracks SET missing = 0 WHERE id = ? AND missing = 1').run(current.id);
+      }
+      return { relPath, action: 'skipped' };
+    }
+    const names = fallbackNames(relPath);
+    let tags;
+    try {
+      tags = await readTags(file, names);
+    } catch (error) {
+      this.log.warn('metadata failed', { file, error });
+      tags = {
+        title: names.title,
+        artist: names.artist,
+        album: '',
+        albumArtist: '',
+        trackNo: null,
+        discNo: null,
+        year: null,
+        genre: '',
+        durationMs: null,
+        codec: path.extname(file).slice(1).toLowerCase() || null,
+        bitrate: null,
+        picture: null,
+      };
+    }
+    const hash = tags.picture ? this.saveArt(tags.picture) : null;
+    const now = Date.now();
+    if (!current) {
+      this.db
+        .prepare(
+          `INSERT INTO tracks(
+            root_id, rel_path, rel_dir, size, mtime_ms, title, artist, album, album_artist,
+            track_no, disc_no, year, genre, duration_ms, codec, bitrate, art_hash, added_at, missing
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        )
+        .run(
+          rootId,
+          relPath,
+          relDir,
+          stat.size,
+          Math.round(stat.mtimeMs),
+          tags.title,
+          tags.artist,
+          tags.album,
+          tags.albumArtist,
+          tags.trackNo,
+          tags.discNo,
+          tags.year,
+          tags.genre,
+          tags.durationMs,
+          tags.codec,
+          tags.bitrate,
+          hash,
+          now,
+        );
+      return { relPath, action: 'added' };
+    }
+    this.db
+      .prepare(
+        `UPDATE tracks SET size=?, mtime_ms=?, rel_dir=?, title=?, artist=?, album=?, album_artist=?,
+          track_no=?, disc_no=?, year=?, genre=?, duration_ms=?, codec=?, bitrate=?, art_hash=?, missing=0
+         WHERE id=?`,
+      )
+      .run(
+        stat.size,
+        Math.round(stat.mtimeMs),
+        relDir,
+        tags.title,
+        tags.artist,
+        tags.album,
+        tags.albumArtist,
+        tags.trackNo,
+        tags.discNo,
+        tags.year,
+        tags.genre,
+        tags.durationMs,
+        tags.codec,
+        tags.bitrate,
+        hash,
+        current.id,
+      );
+    return { relPath, action: 'updated' };
+  }
+
+  private saveArt(bytes: Buffer): string {
+    const hash = artHash(bytes);
+    const dest = path.join(this.artDir, `${hash}.jpg`);
+    if (!fs.existsSync(dest)) fs.writeFileSync(dest, bytes);
+    return hash;
+  }
+
+  search(q: string, limit: number, offset: number): { tracks: TrackRow[]; total: number } {
+    const match = toFtsQuery(q);
+    if (!match) return this.listTracks('title', limit, offset);
+    const total = this.db
+      .prepare(
+        `SELECT count(*) AS n FROM tracks t JOIN tracks_fts ON tracks_fts.rowid = t.id
+         WHERE tracks_fts MATCH ? AND t.missing = 0`,
+      )
+      .get(match) as { n: number };
+    const tracks = this.db
+      .prepare(
+        `SELECT t.* FROM tracks t JOIN tracks_fts ON tracks_fts.rowid = t.id
+         WHERE tracks_fts MATCH ? AND t.missing = 0
+         ORDER BY bm25(tracks_fts) LIMIT ? OFFSET ?`,
+      )
+      .all(match, limit, offset) as TrackRow[];
+    return { tracks, total: total.n };
+  }
+
+  listTracks(sort: string, limit: number, offset: number): { tracks: TrackRow[]; total: number } {
+    const column = sort === 'artist' ? 'artist' : sort === 'added' ? 'added_at' : 'title';
+    const total = this.db.prepare('SELECT count(*) AS n FROM tracks WHERE missing = 0').get() as { n: number };
+    const tracks = this.db
+      .prepare(`SELECT * FROM tracks WHERE missing = 0 ORDER BY ${column} COLLATE NOCASE LIMIT ? OFFSET ?`)
+      .all(limit, offset) as TrackRow[];
+    return { tracks, total: total.n };
+  }
+
+  getTrack(id: number): TrackRow | undefined {
+    return this.db.prepare('SELECT * FROM tracks WHERE id = ?').get(id) as TrackRow | undefined;
+  }
+
+  artists(): { name: string; tracks: number }[] {
+    return this.db
+      .prepare(
+        `SELECT artist AS name, count(*) AS tracks FROM tracks
+         WHERE missing = 0 AND artist IS NOT NULL AND artist != ''
+         GROUP BY artist COLLATE NOCASE ORDER BY artist COLLATE NOCASE`,
+      )
+      .all() as { name: string; tracks: number }[];
+  }
+
+  albums(): { id: string; artist: string; album: string; tracks: number }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT coalesce(album_artist, artist, '') AS artist, coalesce(album, '') AS album, count(*) AS tracks
+         FROM tracks WHERE missing = 0 AND album IS NOT NULL AND album != ''
+         GROUP BY album COLLATE NOCASE, artist COLLATE NOCASE
+         ORDER BY album COLLATE NOCASE`,
+      )
+      .all() as { artist: string; album: string; tracks: number }[];
+    return rows.map((row) => ({ ...row, id: albumKey(row.artist, row.album) }));
+  }
+
+  albumTracks(id: string): TrackRow[] {
+    const decoded = decodeAlbumKey(id);
+    if (!decoded) return [];
+    return this.db
+      .prepare(
+        `SELECT * FROM tracks WHERE missing = 0 AND coalesce(album, '') = ? AND coalesce(album_artist, artist, '') = ?
+         ORDER BY disc_no, track_no, title COLLATE NOCASE`,
+      )
+      .all(decoded.album, decoded.artist) as TrackRow[];
+  }
+
+  folders(rootId: number, dir: string): { subfolders: { name: string; trackCount: number }[]; tracks: TrackRow[] } {
+    const root = this.listRoots().find((item) => item.id === rootId);
+    if (!root) throw new HttpError(404, 'NOT_FOUND', 'Library root not found');
+    const rows = this.db
+      .prepare(`SELECT rel_dir FROM tracks WHERE root_id = ? AND missing = 0 AND rel_dir != ''`)
+      .all(rootId) as { rel_dir: string }[];
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const name = childFolder(row.rel_dir, dir);
+      if (!name) continue;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    const tracks = this.db
+      .prepare(
+        `SELECT * FROM tracks WHERE root_id = ? AND rel_dir = ? AND missing = 0 ORDER BY title COLLATE NOCASE`,
+      )
+      .all(rootId, dir) as TrackRow[];
+    const subfolders = [...counts.entries()]
+      .map(([name, trackCount]) => ({ name, trackCount }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { subfolders, tracks };
+  }
+
+  random(limit: number): TrackRow[] {
+    return this.db
+      .prepare('SELECT * FROM tracks WHERE missing = 0 ORDER BY random() LIMIT ?')
+      .all(limit) as TrackRow[];
+  }
+
+  readArt(hash: string): { bytes: Buffer; mime: string } | null {
+    if (!/^[a-f0-9]{40}$/i.test(hash)) return null;
+    const file = path.join(this.artDir, `${hash}.jpg`);
+    if (!fs.existsSync(file)) return null;
+    const bytes = fs.readFileSync(file);
+    return { bytes, mime: imageMime(bytes) };
+  }
+
+  browseFs(folder?: string): { path: string; parent: string | null; dirs: { name: string; path: string }[] } {
+    if (!folder && process.platform === 'win32') {
+      const dirs = [];
+      for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+        const drive = `${letter}:\\`;
+        if (fs.existsSync(drive)) dirs.push({ name: drive, path: drive });
+      }
+      return { path: '', parent: null, dirs };
+    }
+    const resolved = path.resolve(folder || (process.platform === 'win32' ? 'C:\\' : '/'));
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
+      throw new HttpError(404, 'NOT_FOUND', 'Directory not found');
+    }
+    const dirs = fs
+      .readdirSync(resolved, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+      .map((entry) => ({ name: entry.name, path: path.join(resolved, entry.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const parent = path.dirname(resolved);
+    return { path: resolved, parent: parent === resolved ? null : parent, dirs };
+  }
+}
+
+function childFolder(relDir: string, parent: string): string | null {
+  if (!parent) return relDir.split('/')[0] || null;
+  const prefix = `${parent}/`;
+  if (relDir === parent || !relDir.startsWith(prefix)) return null;
+  const rest = relDir.slice(prefix.length);
+  return rest.split('/')[0] || null;
+}
+
+export function toFtsQuery(q: string): string | null {
+  const terms = q
+    .normalize('NFC')
+    .split(/\s+/)
+    .map((term) => term.replace(/["*^():]/g, '').trim())
+    .filter((term) => term.length > 0 && !/^(AND|OR|NOT)$/i.test(term));
+  if (terms.length === 0) return null;
+  return terms.map((term) => `${term}*`).join(' ');
+}
+
+export function albumKey(artist: string, album: string): string {
+  return Buffer.from(`${artist}\n${album}`, 'utf8').toString('base64url');
+}
+
+export function decodeAlbumKey(id: string): { artist: string; album: string } | null {
+  try {
+    const text = Buffer.from(id, 'base64url').toString('utf8');
+    const split = text.indexOf('\n');
+    if (split < 0) return null;
+    return { artist: text.slice(0, split), album: text.slice(split + 1) };
+  } catch {
+    return null;
+  }
+}
+
+export function presentTrack(row: TrackRow) {
+  const ext = path.posix.extname(row.rel_path).slice(1).toLowerCase();
+  const browser = new Set(['mp3', 'aac', 'm4a', 'ogg', 'oga', 'opus', 'wav', 'flac']);
+  return {
+    id: row.id,
+    title: row.title || path.posix.basename(row.rel_path),
+    artist: row.artist || '',
+    album: row.album || '',
+    albumArtist: row.album_artist || '',
+    durationMs: row.duration_ms,
+    artHash: row.art_hash,
+    rootId: row.root_id,
+    relDir: row.rel_dir,
+    relPath: row.rel_path,
+    codec: row.codec,
+    bitrate: row.bitrate,
+    year: row.year,
+    genre: row.genre,
+    trackNo: row.track_no,
+    browserPlayable: browser.has(ext),
+    missing: row.missing === 1,
+  };
+}
