@@ -20,6 +20,9 @@ export class PlayerService {
   private lastSaved = 0;
   private tickTimer: NodeJS.Timeout | null = null;
   private previewing = false;
+  private clientTimer: NodeJS.Timeout | null = null;
+  private clockAnchor = 0;
+  private clockPosition = 0;
   private respawnTimer: NodeJS.Timeout | null = null;
   available = false;
 
@@ -89,6 +92,7 @@ export class PlayerService {
 
   async stop(): Promise<void> {
     if (this.tickTimer) clearInterval(this.tickTimer);
+    if (this.clientTimer) clearTimeout(this.clientTimer);
     if (this.respawnTimer) clearTimeout(this.respawnTimer);
     await this.mpv?.stop();
     this.mpv = null;
@@ -99,10 +103,14 @@ export class PlayerService {
   }
 
   view(): PlaybackView {
+    let position = this.positionMs;
+    if (this.settings.get('output_mode') === 'clients' && !this.paused && this.clockAnchor) {
+      position = Math.min(this.durationMs ?? position, this.clockPosition + Date.now() - this.clockAnchor);
+    }
     return {
       itemId: this.currentItemId,
       trackId: this.queue?.current()?.track_id ?? this.queue?.byId(this.currentItemId ?? -1)?.track_id ?? null,
-      positionMs: Math.round(this.positionMs),
+      positionMs: Math.round(position),
       durationMs: this.durationMs,
       state: this.currentItemId == null ? 'idle' : this.paused ? 'paused' : 'playing',
       serverTimeMs: Date.now(),
@@ -157,6 +165,12 @@ export class PlayerService {
       return;
     }
     this.durationMs = resolved.durationMs;
+    if (this.settings.get('output_mode') === 'clients') {
+      this.fileLoaded = true;
+      this.paused = false;
+      this.armClientClock();
+      return;
+    }
     if (!this.available || !this.mpv) return;
     this.expectingStop = this.fileLoaded;
     try {
@@ -174,7 +188,9 @@ export class PlayerService {
   }
 
   async pause(): Promise<void> {
+    this.captureClock();
     this.paused = true;
+    if (this.clientTimer) clearTimeout(this.clientTimer);
     await this.mpv?.command(['set_property', 'pause', true]);
     this.broadcastTick();
   }
@@ -186,8 +202,37 @@ export class PlayerService {
       return;
     }
     this.paused = false;
-    await this.mpv?.command(['set_property', 'pause', false]);
+    if (this.settings.get('output_mode') === 'clients') this.armClientClock();
+    else await this.mpv?.command(['set_property', 'pause', false]);
     this.broadcastTick();
+  }
+
+  async adoptOutputMode(): Promise<void> {
+    if (this.settings.get('output_mode') === 'clients') {
+      this.captureClock();
+      await this.mpv?.command(['set_property', 'pause', true]);
+      if (this.currentItemId != null && !this.paused) this.armClientClock();
+      return;
+    }
+    if (this.clientTimer) clearTimeout(this.clientTimer);
+    if (this.currentItemId != null) await this.loadItem(this.currentItemId, this.positionMs);
+  }
+
+  private captureClock(): void {
+    if (this.settings.get('output_mode') !== 'clients' || this.paused || !this.clockAnchor) return;
+    this.positionMs = Math.min(this.durationMs ?? this.positionMs, this.clockPosition + Date.now() - this.clockAnchor);
+  }
+
+  private armClientClock(): void {
+    if (this.clientTimer) clearTimeout(this.clientTimer);
+    this.clockPosition = this.positionMs;
+    this.clockAnchor = Date.now();
+    const duration = this.durationMs ?? 1000;
+    const remain = Math.max(30, duration - this.positionMs);
+    this.clientTimer = setTimeout(() => {
+      this.positionMs = duration;
+      void this.onMessage({ event: 'end-file', reason: 'eof' });
+    }, remain);
   }
 
   async next(): Promise<void> {

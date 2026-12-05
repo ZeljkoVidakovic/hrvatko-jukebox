@@ -13,6 +13,8 @@ import { NetService } from './services/net.js';
 import { OutputService } from './services/output.js';
 import { PlayerService } from './services/player.js';
 import { QueueService } from './services/queue.js';
+import { StreamTokens } from './services/stream-token.js';
+import { UploadService } from './services/uploads.js';
 import { SettingsService } from './services/settings.js';
 
 export interface BuildOptions {
@@ -36,6 +38,8 @@ export interface HostContext {
   audit: AuditLog;
   net: NetService;
   output: OutputService;
+  uploads: UploadService;
+  tokens: StreamTokens;
   hostId: string;
   version: string;
 }
@@ -88,6 +92,8 @@ export function createContext(options: BuildOptions = {}): HostContext {
   queue.attachPlayer(player);
   player.attachQueue(queue);
   const output = new OutputService(player, settings, hub, path.join(paths.dataDir, 'tone.wav'));
+  const uploads = new UploadService(library, settings, queue, hub, paths.uploadsDir);
+  const tokens = new StreamTokens(settings);
   return {
     db,
     paths,
@@ -102,6 +108,8 @@ export function createContext(options: BuildOptions = {}): HostContext {
     audit,
     net,
     output,
+    uploads,
+    tokens,
     hostId,
     version: readVersion(),
   };

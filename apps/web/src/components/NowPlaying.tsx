@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api';
 import { useJukebox } from '../state/store';
 
 export function NowPlaying() {
@@ -13,6 +15,36 @@ export function NowPlaying() {
   const duration = playback?.durationMs || track?.durationMs || 0;
   const position = playback?.positionMs ?? 0;
   const ratio = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
+  const audio = useRef<HTMLAudioElement>(null);
+  const [listen, setListen] = useState(false);
+  const trackId = playback?.trackId;
+
+  useEffect(() => {
+    const element = audio.current;
+    if (!listen || !element || !trackId) return;
+    let cancelled = false;
+    void api<{ token: string }>(`/api/stream-token/${trackId}`)
+      .then((signed) => {
+        if (cancelled) return;
+        const next = `/api/stream/${trackId}?st=${signed.token}`;
+        if (!element.src.endsWith(signed.token)) {
+          element.src = next;
+          void element.play().catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [listen, trackId]);
+
+  useEffect(() => {
+    const element = audio.current;
+    if (!listen || !element || !playback || playback.state === 'idle') return;
+    const target = playback.positionMs / 1000;
+    if (Math.abs(element.currentTime - target) > 0.7) element.currentTime = target;
+    if (playback.state === 'paused') element.pause();
+  }, [listen, playback]);
 
   return (
     <section className="sticky bottom-0 mt-6 rounded-2xl border border-amber-200/20 bg-stone-950/95 p-4 backdrop-blur">
@@ -26,6 +58,14 @@ export function NowPlaying() {
           <p className="truncate text-lg font-medium">{track?.title || 'Nothing playing'}</p>
           <p className="truncate text-sm text-amber-100/70">{track?.artist || 'Add a song from the library'}</p>
         </div>
+        <button
+          type="button"
+          className="rounded-full bg-stone-800 px-4 py-2"
+          onClick={() => setListen((value) => !value)}
+        >
+          {listen ? 'Speaker off' : 'Listen here'}
+        </button>
+        <audio ref={audio} />
         {isAdmin ? (
           <>
             <button

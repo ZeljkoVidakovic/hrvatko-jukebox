@@ -453,6 +453,119 @@ export class LibraryService {
     const parent = path.dirname(resolved);
     return { path: resolved, parent: parent === resolved ? null : parent, dirs };
   }
+
+  findUpload(userId: string, sha256: string): number | null {
+    const row = this.db.prepare('SELECT track_id FROM uploads WHERE user_id = ? AND sha256 = ?').get(userId, sha256) as
+      | { track_id: number }
+      | undefined;
+    return row?.track_id ?? null;
+  }
+
+  uploadCount(userId: string): number {
+    return (this.db.prepare('SELECT count(*) AS n FROM uploads WHERE user_id = ?').get(userId) as { n: number }).n;
+  }
+
+  uploadBytes(userId: string): number {
+    return (this.db.prepare('SELECT coalesce(sum(bytes), 0) AS n FROM uploads WHERE user_id = ?').get(userId) as { n: number }).n;
+  }
+
+  findByRel(rootId: number, relPath: string): TrackRow | undefined {
+    return this.db.prepare('SELECT * FROM tracks WHERE root_id = ? AND rel_path = ?').get(rootId, relPath) as
+      | TrackRow
+      | undefined;
+  }
+
+  markUpload(trackId: number, userId: string, sha256: string, bytes: number): void {
+    this.db.prepare('UPDATE tracks SET uploaded_by = ?, sha256 = ? WHERE id = ?').run(userId, sha256, trackId);
+    this.db
+      .prepare('INSERT INTO uploads(user_id, track_id, sha256, bytes, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(userId, trackId, sha256, bytes, Date.now());
+  }
+
+  uploadFolder(userId: string): string | null {
+    const row = this.db.prepare('SELECT folder_name FROM upload_folders WHERE user_id = ?').get(userId) as
+      | { folder_name: string }
+      | undefined;
+    return row?.folder_name ?? null;
+  }
+
+  folderTaken(name: string): boolean {
+    const row = this.db.prepare('SELECT id FROM upload_folders WHERE folder_name = ? COLLATE NOCASE').get(name);
+    return Boolean(row);
+  }
+
+  bindFolder(userId: string, folderName: string): void {
+    this.db
+      .prepare('INSERT INTO upload_folders(user_id, folder_name, created_at) VALUES (?, ?, ?)')
+      .run(userId, folderName, Date.now());
+  }
+
+  uploadFolderById(id: number): { id: number; user_id: string; folder_name: string; root_id: number } | undefined {
+    const row = this.db.prepare('SELECT * FROM upload_folders WHERE id = ?').get(id) as
+      | { id: number; user_id: string; folder_name: string }
+      | undefined;
+    if (!row) return undefined;
+    const root = this.listRoots().find((item) => item.kind === 'uploads');
+    if (!root) return undefined;
+    return { ...row, root_id: root.id };
+  }
+
+  renameUploadFolder(row: { id: number; folder_name: string; root_id: number }, next: string): void {
+    const tracks = this.db
+      .prepare('SELECT id, rel_path, rel_dir FROM tracks WHERE root_id = ? AND (rel_dir = ? OR rel_dir LIKE ?)')
+      .all(row.root_id, row.folder_name, `${row.folder_name}/%`) as { id: number; rel_path: string; rel_dir: string }[];
+    const update = this.db.prepare('UPDATE tracks SET rel_path = ?, rel_dir = ? WHERE id = ?');
+    for (const track of tracks) {
+      const relPath = track.rel_path.startsWith(`${row.folder_name}/`)
+        ? `${next}${track.rel_path.slice(row.folder_name.length)}`
+        : track.rel_path;
+      const relDir =
+        track.rel_dir === row.folder_name || track.rel_dir.startsWith(`${row.folder_name}/`)
+          ? `${next}${track.rel_dir.slice(row.folder_name.length)}`
+          : track.rel_dir;
+      update.run(relPath, relDir, track.id);
+    }
+    this.db.prepare('UPDATE upload_folders SET folder_name = ? WHERE id = ?').run(next, row.id);
+  }
+
+  tracksInDir(rootId: number, dir: string): { id: number }[] {
+    return this.db
+      .prepare('SELECT id FROM tracks WHERE root_id = ? AND (rel_dir = ? OR rel_dir LIKE ?)')
+      .all(rootId, dir, `${dir}/%`) as { id: number }[];
+  }
+
+  deleteUploadFolder(row: { id: number; folder_name: string; root_id: number; user_id: string }): void {
+    const tracks = this.tracksInDir(row.root_id, row.folder_name);
+    for (const track of tracks) this.deleteTrack(track.id);
+    this.db.prepare('DELETE FROM upload_folders WHERE id = ?').run(row.id);
+  }
+
+  deleteTrack(trackId: number): void {
+    this.db.prepare('DELETE FROM uploads WHERE track_id = ?').run(trackId);
+    this.db.prepare('DELETE FROM tracks WHERE id = ?').run(trackId);
+  }
+
+  listUploadFolders(
+    rootDir: string,
+  ): { id: number; folderName: string; nickname: string; files: number; bytes: number; path: string }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT f.id, f.folder_name, u.nickname,
+                (SELECT count(*) FROM uploads up WHERE up.user_id = f.user_id) AS files,
+                (SELECT coalesce(sum(bytes), 0) FROM uploads up WHERE up.user_id = f.user_id) AS bytes
+         FROM upload_folders f JOIN users u ON u.id = f.user_id
+         ORDER BY f.folder_name`,
+      )
+      .all() as { id: number; folder_name: string; nickname: string; files: number; bytes: number }[];
+    return rows.map((row) => ({
+      id: row.id,
+      folderName: row.folder_name,
+      nickname: row.nickname,
+      files: row.files,
+      bytes: row.bytes,
+      path: path.join(rootDir, row.folder_name),
+    }));
+  }
 }
 
 function childFolder(relDir: string, parent: string): string | null {

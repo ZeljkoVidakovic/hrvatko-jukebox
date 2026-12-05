@@ -5,7 +5,7 @@ import { NowPlaying } from './components/NowPlaying';
 import { VirtualList } from './components/VirtualList';
 import { useJukebox } from './state/store';
 
-type Tab = 'library' | 'folders' | 'admin';
+type Tab = 'library' | 'folders' | 'upload' | 'admin';
 
 export function App() {
   const [tab, setTab] = useState<Tab>('library');
@@ -47,7 +47,7 @@ export function App() {
         </p>
       </header>
       <nav className="mb-4 flex gap-2">
-        {(['library', 'folders', ...(isAdmin || adminToken() ? (['admin'] as const) : [])] as const).map((item) => (
+        {(['library', 'folders', 'upload', ...(isAdmin || adminToken() ? (['admin'] as const) : [])] as Tab[]).map((item) => (
           <button
             key={item}
             type="button"
@@ -60,6 +60,7 @@ export function App() {
       </nav>
       {tab === 'library' ? <LibrarySearch /> : null}
       {tab === 'folders' ? <Folders /> : null}
+      {tab === 'upload' ? <Uploads /> : null}
       {tab === 'admin' ? (
         <>
           <PartySettings />
@@ -130,6 +131,44 @@ function LibrarySearch() {
           </div>
         )}
       />
+    </section>
+  );
+}
+
+function Uploads() {
+  const [note, setNote] = useState('');
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-lg">Upload</h2>
+      <p className="text-sm text-amber-100/70">Files land in your own folder. Everyone can browse them.</p>
+      <input
+        type="file"
+        accept="audio/*"
+        multiple
+        onChange={(event) => {
+          const files = [...(event.target.files ?? [])];
+          void (async () => {
+            for (const file of files) {
+              const body = new FormData();
+              body.append('file', file);
+              const headers = new Headers();
+              const token = localStorage.getItem('hj.userToken');
+              if (token) headers.set('authorization', `Bearer ${token}`);
+              const res = await fetch('/api/uploads', { method: 'POST', body, headers });
+              if (!res.ok) {
+                setNote(`${file.name} was not accepted`);
+                return;
+              }
+              const saved = (await res.json()) as { trackId: number };
+              await api('/api/queue', { method: 'POST', body: JSON.stringify({ trackId: saved.trackId }) }).catch(() => {
+                setNote(`${file.name} is in your folder. Queue it when a slot is free.`);
+              });
+            }
+            setNote(files.length ? 'Uploaded' : '');
+          })();
+        }}
+      />
+      <p className="text-sm text-amber-100/70">{note}</p>
     </section>
   );
 }

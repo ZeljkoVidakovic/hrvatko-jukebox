@@ -215,6 +215,13 @@ export class QueueService {
     return row;
   }
 
+  removeIfQueued(trackId: number): void {
+    const rows = this.db
+      .prepare(`SELECT id FROM queue_items WHERE party_id = ? AND track_id = ? AND status = 'queued'`)
+      .all(this.partyId, trackId) as { id: number }[];
+    for (const row of rows) this.remove(row.id);
+  }
+
   remove(itemId: number): void {
     const row = this.byId(itemId);
     if (!row || row.party_id !== this.partyId) throw new HttpError(404, 'NOT_FOUND', 'Queue item not found');

@@ -55,13 +55,13 @@ describe('output devices', () => {
     expect(selected.statusCode).toBe(200);
     expect(selected.json().current.name).toBe('wasapi/{jbl}');
 
-    const clients = await app.inject({
+    const bridge = await app.inject({
       method: 'PUT',
       url: '/api/admin/output-mode',
       headers: admin,
-      payload: { mode: 'clients' },
+      payload: { mode: 'bridge' },
     });
-    expect(clients.statusCode).toBe(409);
+    expect(bridge.statusCode).toBe(409);
 
     await fs.writeFile(
       control,

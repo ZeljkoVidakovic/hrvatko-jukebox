@@ -1,3 +1,4 @@
+import multipart from '@fastify/multipart';
 import { helloResponseSchema } from '@hrvatko-jukebox/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { createContext, helloFrom, type BuildOptions, type HostContext } from '../context.js';
@@ -5,6 +6,7 @@ import { errorBody } from './errors.js';
 import { registerAuth, type RouteRecord } from './hooks/auth.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerLibraryRoutes } from './routes/library.js';
+import { registerMediaRoutes } from './routes/media.js';
 import { registerPublicRoutes } from './routes/public.js';
 import { registerOutputRoutes } from './routes/output.js';
 import { registerPlayerRoutes } from './routes/player.js';
@@ -25,6 +27,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   await ctx.output.restore();
   ctx.output.start();
   const app = Fastify({ logger: false });
+  await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
     const params = new URLSearchParams(String(body));
     const parsed: Record<string, string> = {};
@@ -58,6 +61,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   registerQueueRoutes(app, ctx);
   registerPlayerRoutes(app, ctx);
   registerOutputRoutes(app, ctx);
+  registerMediaRoutes(app, ctx);
   await registerWebsocket(app, ctx);
 
   app.addHook('onClose', async () => {

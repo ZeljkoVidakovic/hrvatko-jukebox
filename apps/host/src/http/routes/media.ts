@@ -1,0 +1,127 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { HostContext } from '../../context.js';
+import { HttpError } from '../errors.js';
+
+const MIME: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  flac: 'audio/flac',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  opus: 'audio/ogg',
+  wav: 'audio/wav',
+  wma: 'audio/x-ms-wma',
+  aiff: 'audio/aiff',
+  alac: 'audio/mp4',
+};
+
+export function registerMediaRoutes(app: FastifyInstance, ctx: HostContext): void {
+  app.get('/api/stream-token/:trackId', { config: { auth: 'user' } }, async (request) => {
+    const params = z.object({ trackId: z.coerce.number().int().positive() }).parse(request.params);
+    const userId = request.userId ?? ctx.queue.hostUserId;
+    return ctx.tokens.sign(params.trackId, userId);
+  });
+
+  app.get('/api/stream/:trackId', { config: { auth: 'public' } }, async (request, reply) => {
+    const params = z.object({ trackId: z.coerce.number().int().positive() }).parse(request.params);
+    const query = z.object({ st: z.string().optional() }).parse(request.query);
+    if (!authorised(ctx, request, params.trackId, query.st)) {
+      throw new HttpError(401, 'UNAUTHORIZED', 'Sign in to listen');
+    }
+    const track = ctx.library.getTrack(params.trackId);
+    const root = track ? ctx.library.listRoots().find((item) => item.id === track.root_id) : undefined;
+    if (!track || !root) throw new HttpError(404, 'NOT_FOUND', 'Track not found');
+    const file = path.join(root.path, ...track.rel_path.split('/'));
+    if (!fs.existsSync(file)) throw new HttpError(404, 'NOT_FOUND', 'File is missing');
+    const total = fs.statSync(file).size;
+    const ext = path.extname(file).slice(1).toLowerCase();
+    reply.header('accept-ranges', 'bytes');
+    reply.header('content-type', MIME[ext] ?? 'application/octet-stream');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('cache-control', 'private, max-age=3600');
+    const range = request.headers.range;
+    if (!range) {
+      reply.header('content-length', total);
+      return reply.send(fs.createReadStream(file));
+    }
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (!match) return unsatisfiable(reply, total);
+    const start = match[1] ? Number(match[1]) : 0;
+    const end = match[2] ? Number(match[2]) : total - 1;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start || start >= total) {
+      return unsatisfiable(reply, total);
+    }
+    const capped = Math.min(end, total - 1);
+    reply.code(206);
+    reply.header('content-range', `bytes ${start}-${capped}/${total}`);
+    reply.header('content-length', capped - start + 1);
+    return reply.send(fs.createReadStream(file, { start, end: capped }));
+  });
+
+  app.post('/api/uploads', { config: { auth: 'user' } }, async (request) => {
+    const file = await request.file();
+    if (!file) throw new HttpError(400, 'VALIDATION', 'Choose a file');
+    const userId = request.userId ?? ctx.queue.hostUserId;
+    const nickname =
+      (ctx.db.prepare('SELECT nickname FROM users WHERE id = ?').get(userId) as { nickname: string } | undefined)
+        ?.nickname ?? 'Guest';
+    const saved = await ctx.uploads.save({
+      userId,
+      nickname,
+      filename: file.filename,
+      stream: file.file,
+      isAdmin: request.isAdmin,
+    });
+    return saved;
+  });
+
+  app.get('/api/me/uploads', { config: { auth: 'user' } }, async (request) => {
+    const userId = request.userId ?? ctx.queue.hostUserId;
+    return {
+      folder: ctx.library.uploadFolder(userId),
+      files: ctx.library.uploadCount(userId),
+      bytes: ctx.library.uploadBytes(userId),
+    };
+  });
+
+  app.get('/api/admin/upload-folders', { config: { auth: 'admin' } }, async () => ({
+    folders: ctx.uploads.folders(),
+  }));
+
+  app.patch('/api/admin/upload-folders/:id', { config: { auth: 'admin' } }, async (request) => {
+    const params = z.object({ id: z.coerce.number().int().positive() }).parse(request.params);
+    const body = z.object({ folderName: z.string().trim().min(1).max(40) }).parse(request.body);
+    ctx.uploads.renameFolder(params.id, body.folderName);
+    ctx.audit.write('admin', 'upload.rename', { id: params.id });
+    return { ok: true };
+  });
+
+  app.delete('/api/admin/upload-folders/:id', { config: { auth: 'admin' } }, async (request) => {
+    const params = z.object({ id: z.coerce.number().int().positive() }).parse(request.params);
+    ctx.uploads.deleteFolder(params.id);
+    ctx.audit.write('admin', 'upload.delete-folder', { id: params.id });
+    return { ok: true };
+  });
+
+  app.delete('/api/admin/uploads/:trackId', { config: { auth: 'admin' } }, async (request) => {
+    const params = z.object({ trackId: z.coerce.number().int().positive() }).parse(request.params);
+    ctx.uploads.deleteTrack(params.trackId);
+    return { ok: true };
+  });
+}
+
+function authorised(ctx: HostContext, request: FastifyRequest, trackId: number, token: string | undefined): boolean {
+  if (token && ctx.tokens.verify(token, trackId)) return true;
+  const header = request.headers.authorization;
+  const bearer = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
+  return Boolean(ctx.auth.userFromToken(bearer) || ctx.auth.adminFromToken(bearer));
+}
+
+function unsatisfiable(reply: FastifyReply, total: number) {
+  reply.header('content-range', `bytes */${total}`);
+  return reply.code(416).send();
+}
