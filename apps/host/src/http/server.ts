@@ -6,6 +6,7 @@ import { registerAuth, type RouteRecord } from './hooks/auth.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerLibraryRoutes } from './routes/library.js';
 import { registerPublicRoutes } from './routes/public.js';
+import { registerOutputRoutes } from './routes/output.js';
 import { registerPlayerRoutes } from './routes/player.js';
 import { registerQueueRoutes } from './routes/queue.js';
 import { registerWebsocket } from './ws.js';
@@ -21,6 +22,8 @@ export type { BuildOptions };
 export async function buildServer(options: BuildOptions = {}): Promise<FastifyInstance> {
   const ctx = createContext(options);
   await ctx.player.start();
+  await ctx.output.restore();
+  ctx.output.start();
   const app = Fastify({ logger: false });
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
     const params = new URLSearchParams(String(body));
@@ -54,9 +57,11 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   registerLibraryRoutes(app, ctx);
   registerQueueRoutes(app, ctx);
   registerPlayerRoutes(app, ctx);
+  registerOutputRoutes(app, ctx);
   await registerWebsocket(app, ctx);
 
   app.addHook('onClose', async () => {
+    ctx.output.stop();
     ctx.library.close();
     await ctx.player.stop();
     ctx.db.close();

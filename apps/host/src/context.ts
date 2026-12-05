@@ -10,6 +10,7 @@ import { AuthService } from './services/auth.js';
 import { LiveHub } from './services/hub.js';
 import { LibraryService } from './services/library.js';
 import { NetService } from './services/net.js';
+import { OutputService } from './services/output.js';
 import { PlayerService } from './services/player.js';
 import { QueueService } from './services/queue.js';
 import { SettingsService } from './services/settings.js';
@@ -34,6 +35,7 @@ export interface HostContext {
   auth: AuthService;
   audit: AuditLog;
   net: NetService;
+  output: OutputService;
   hostId: string;
   version: string;
 }
@@ -85,6 +87,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
   });
   queue.attachPlayer(player);
   player.attachQueue(queue);
+  const output = new OutputService(player, settings, hub, path.join(paths.dataDir, 'tone.wav'));
   return {
     db,
     paths,
@@ -98,6 +101,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
     auth,
     audit,
     net,
+    output,
     hostId,
     version: readVersion(),
   };

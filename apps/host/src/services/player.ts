@@ -19,6 +19,7 @@ export class PlayerService {
   private started = false;
   private lastSaved = 0;
   private tickTimer: NodeJS.Timeout | null = null;
+  private previewing = false;
   private respawnTimer: NodeJS.Timeout | null = null;
   available = false;
 
@@ -204,6 +205,33 @@ export class PlayerService {
     this.broadcastTick();
   }
 
+  async preview(file: string): Promise<void> {
+    if (!this.available || !this.mpv) return;
+    this.previewing = true;
+    this.expectingStop = this.fileLoaded;
+    await this.mpv.command(['loadfile', file, 'replace']);
+  }
+
+  async property(name: string): Promise<unknown> {
+    if (!this.available || !this.mpv) return null;
+    return this.mpv.command(['get_property', name]);
+  }
+
+  async setProperty(name: string, value: unknown): Promise<void> {
+    if (!this.available || !this.mpv) return;
+    await this.mpv.command(['set_property', name, value]);
+  }
+
+  async recycle(): Promise<void> {
+    const item = this.currentItemId;
+    const position = this.positionMs;
+    await this.mpv?.stop();
+    this.mpv = null;
+    this.available = false;
+    await this.spawn();
+    if (item != null) await this.loadItem(item, position);
+  }
+
   async setVolume(volume: number): Promise<void> {
     const clamped = Math.max(0, Math.min(100, volume));
     this.settings.set('volume', clamped);
@@ -213,6 +241,11 @@ export class PlayerService {
 
   private async onMessage(message: MpvEvent): Promise<void> {
     if (message.event === 'end-file') {
+      if (this.previewing && message.reason !== 'stop') {
+        this.previewing = false;
+        if (this.currentItemId != null) await this.loadItem(this.currentItemId, this.positionMs);
+        return;
+      }
       if (message.reason === 'stop' && this.expectingStop) {
         this.expectingStop = false;
         return;

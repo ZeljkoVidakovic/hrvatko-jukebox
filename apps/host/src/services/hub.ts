@@ -26,6 +26,13 @@ export class LiveHub {
     }
   }
 
+  adminConnected(): boolean {
+    for (const client of this.clients) {
+      if (client.isAdmin && client.socket.readyState === 1) return true;
+    }
+    return false;
+  }
+
   send(userId: string, message: ServerMessage): void {
     const data = JSON.stringify(message);
     for (const client of this.clients) {

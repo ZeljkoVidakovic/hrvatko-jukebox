@@ -63,6 +63,7 @@ export function App() {
       {tab === 'admin' ? (
         <>
           <PartySettings />
+          <OutputPanel />
           <AdminLibrary />
         </>
       ) : null}
@@ -294,6 +295,56 @@ function PartySettings() {
         </button>
       </div>
       <p className="text-sm text-amber-100/70">{note || 'Songs waiting per guest. The one playing does not count.'}</p>
+    </section>
+  );
+}
+
+function OutputPanel() {
+  const [devices, setDevices] = useState<{ name: string; description: string; handsFree: boolean }[]>([]);
+  const [current, setCurrent] = useState('');
+  const [note, setNote] = useState('');
+
+  async function load() {
+    const data = await api<{ current: { name: string } | null; devices: { name: string; description: string; handsFree: boolean }[] }>(
+      '/api/outputs',
+    );
+    setDevices(data.devices);
+    setCurrent(data.current?.name ?? '');
+  }
+
+  useEffect(() => {
+    void load().catch((err: unknown) => setNote(err instanceof Error ? err.message : 'No outputs'));
+  }, []);
+
+  return (
+    <section className="mb-6 flex flex-col gap-2 rounded-2xl border border-amber-200/15 p-3">
+      <h2 className="text-lg">Output</h2>
+      <p className="text-sm text-amber-100/70">
+        JBL 720 on a cable: pick the Realtek speakers or headphones jack. Over Bluetooth: pair it in Windows Settings, then pick the Stereo entry. Hands-Free is phone quality.
+      </p>
+      {devices.map((device) => (
+        <button
+          key={device.name}
+          type="button"
+          className={`rounded-lg px-3 py-2 text-left text-sm ${current === device.name ? 'bg-amber-500 text-stone-950' : 'bg-stone-900'}`}
+          onClick={() =>
+            void api('/api/admin/outputs', { method: 'PUT', body: JSON.stringify({ name: device.name }) })
+              .then(() => load())
+              .catch((err: unknown) => setNote(err instanceof Error ? err.message : 'Could not switch'))
+          }
+        >
+          {device.description}
+          {device.handsFree ? ' · hands-free' : ''}
+        </button>
+      ))}
+      <button
+        type="button"
+        className="self-start rounded-lg bg-stone-800 px-3 py-2 text-sm"
+        onClick={() => void api('/api/admin/outputs/test', { method: 'POST', body: '{}' }).then(() => setNote('Test tone sent'))}
+      >
+        Play test sound
+      </button>
+      <p className="text-sm text-amber-100/70">{note}</p>
     </section>
   );
 }
