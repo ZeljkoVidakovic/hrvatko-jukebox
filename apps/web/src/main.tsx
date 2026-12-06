@@ -11,6 +11,14 @@ const TvApp = lazy(() => import('./tv/TvApp').then((mod) => ({ default: mod.TvAp
 const root = document.getElementById('root');
 if (!root) throw new Error('missing root');
 const path = window.location.pathname;
+if (path === '/j') {
+  void fetch('/api/join-link')
+    .then((res) => res.json())
+    .then((body: { joinUrl?: string }) => {
+      if (body.joinUrl) window.location.replace(body.joinUrl);
+    })
+    .catch(() => undefined);
+}
 const screen = path.startsWith('/tv') ? <TvApp /> : path.startsWith('/staff') ? <StaffApp /> : <App />;
 createRoot(root).render(
   <StrictMode>

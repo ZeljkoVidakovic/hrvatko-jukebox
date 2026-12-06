@@ -583,6 +583,24 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
     return reply.code(201).send({ id: ctx.messages.saveCanned(body.text as I18nMap, body.sort ?? 0) });
   });
 
+  app.get('/api/sponsor-image/:id', { config: { auth: 'public' } }, async (request, reply) => {
+    const id = z.coerce.number().int().positive().parse((request.params as { id: string }).id);
+    const row = ctx.db.prepare('SELECT image_file FROM sponsors WHERE id = ?').get(id) as { image_file: string } | undefined;
+    if (!row?.image_file || !/^[a-f0-9]+(_thumb)?\.webp$/.test(row.image_file)) {
+      throw new HttpError(404, 'NOT_FOUND', 'Image not found');
+    }
+    const file = path.join(ctx.paths.sponsorImagesDir, row.image_file);
+    return reply.type('image/webp').header('x-content-type-options', 'nosniff').send(createReadStream(file));
+  });
+  app.get('/api/product-image/:id/:size', { config: { auth: 'public' } }, async (request, reply) => {
+    const params = z.object({ id: z.coerce.number().int().positive(), size: z.enum(['full', 'thumb']) }).parse(request.params);
+    const row = ctx.db.prepare('SELECT image_file FROM products WHERE id = ?').get(params.id) as { image_file: string | null } | undefined;
+    if (!row?.image_file || !/^[a-f0-9]+(_thumb)?\.webp$/.test(row.image_file)) {
+      throw new HttpError(404, 'NOT_FOUND', 'Image not found');
+    }
+    const name = params.size === 'thumb' ? row.image_file.replace(/\.webp$/, '_thumb.webp') : row.image_file;
+    return reply.type('image/webp').header('x-content-type-options', 'nosniff').send(createReadStream(path.join(ctx.paths.productImagesDir, name)));
+  });
   app.get('/api/sponsors/active', { config: { auth: 'user' } }, async (request) => ({
     sponsors: ctx.sponsors.active(Boolean(request.staffId) || request.isAdmin),
   }));

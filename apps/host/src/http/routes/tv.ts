@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import type { FastifyInstance } from 'fastify';
 import type { HostContext } from '../../context.js';
 import { currentParty } from '../../services/party.js';
@@ -12,7 +13,8 @@ async function tvPayload(ctx: HostContext) {
   const venue = ctx.events.publicVenue();
   const event = ctx.events.publicEvent();
   const party = currentParty(ctx.db);
-  const qr = await ctx.net.qr(ctx.auth.joinToken(), ctx.hostId);
+  const shortUrl = ctx.net.shortJoinUrl();
+  const shortSvg = await QRCode.toString(shortUrl, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
   const menu = ctx.catalog.menu();
   const highlights = [
     ...menu.featured,
@@ -25,8 +27,8 @@ async function tvPayload(ctx: HostContext) {
     partyName: event?.name || party?.name || venue.name || 'Hrvatko Jukebox',
     currency: venue.currency,
     accentColor: venue.accentColor,
-    joinUrl: qr.url,
-    qrSvg: qr.svg,
+    joinUrl: shortUrl,
+    qrSvg: shortSvg,
     nowPlaying: queue.nowPlaying,
     playback: ctx.player.view(),
     queue: ctx.settings.get('tv_show_queue') ? queue.items.slice(0, 8) : [],

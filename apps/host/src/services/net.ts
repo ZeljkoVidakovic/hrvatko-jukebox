@@ -63,6 +63,13 @@ export class NetService {
     return candidates[0]?.address ?? '127.0.0.1';
   }
 
+  /** Address guests can read on a TV. `/j` redirects to the full join link. */
+  shortJoinUrl(): string {
+    const ip = this.chosenIp();
+    const scheme = this.settings.get('https_enabled') ? 'https' : 'http';
+    return `${scheme}://${ip}:${this.webPort ?? this.port}/j`;
+  }
+
   joinUrl(joinToken: string, hostId: string): string {
     const ip = this.chosenIp();
     const params = new URLSearchParams({ t: joinToken, h: hostId });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { absoluteUrl, api, newIdempotencyKey } from '../api';
+import { Cover } from './Cover';
 import { useI18n } from '../i18n';
 import { useJukebox } from '../state/store';
 
@@ -70,11 +71,7 @@ export function NowPlaying() {
   return (
     <section className="sticky bottom-0 mt-6 rounded-2xl border border-amber-200/20 bg-stone-950/95 p-4 backdrop-blur">
       <div className="flex items-center gap-3">
-        {track?.artHash ? (
-          <img alt="" src={absoluteUrl(`/api/art/${track.artHash}`)} className="h-14 w-14 rounded-lg object-cover" />
-        ) : (
-          <div className="h-14 w-14 rounded-lg bg-amber-950" />
-        )}
+        <Cover hash={track?.artHash} title={track?.title} artist={track?.artist} className="h-14 w-14 shrink-0 rounded-lg text-base" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-lg font-medium">{radioMode === 'radio' ? radioName || t('radio') : track?.title || t('nothingPlaying')}</p>
           <p className="truncate text-sm text-amber-100/70">

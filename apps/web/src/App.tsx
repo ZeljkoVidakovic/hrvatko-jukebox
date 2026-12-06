@@ -5,6 +5,7 @@ import { absoluteUrl, adminToken, api, apiBase, userToken, type LibraryRoot, typ
 import { BrowserBridge } from './bridge/client';
 import { forgetHost, isNativeApp, rememberHost, savedHosts } from './native';
 import { Toaster } from 'sonner';
+import { Cover } from './components/Cover';
 import { NowPlaying } from './components/NowPlaying';
 import { Announcements, HelpPanel, MenuOrder, SponsorBar, TablePanel, TokenShop } from './guest/GuestPanels';
 import { RadioPanel } from './radio/RadioPanel';
@@ -159,7 +160,7 @@ function LibrarySearch() {
         keyOf={(track) => track.id}
         render={(track) => (
           <div className="flex h-full items-center gap-3">
-            <Art hash={track.artHash} />
+            <Cover hash={track.artHash} title={track.title} artist={track.artist} className="h-10 w-10 shrink-0 rounded text-xs" />
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium">{track.title}</p>
               <p className="truncate text-sm text-amber-100/70">
@@ -265,11 +266,6 @@ function AddButton({ trackId }: { trackId: number }) {
       {note || t('add')}
     </button>
   );
-}
-
-function Art({ hash }: { hash: string | null }) {
-  if (!hash) return <div className="h-10 w-10 shrink-0 rounded bg-amber-950" />;
-  return <img alt="" src={absoluteUrl(`/api/art/${hash}`)} className="h-10 w-10 shrink-0 rounded object-cover" />;
 }
 
 function Folders() {

@@ -275,18 +275,29 @@ function labelText(raw: string): string {
 
 export function SponsorBar() {
   const { t } = useI18n();
-  const [rows, setRows] = useState<{ id: number; name: string; image: string }[]>([]);
+  const [rows, setRows] = useState<{ id: number; name: string; image: string | null }[]>([]);
+  const [broken, setBroken] = useState(false);
   useEffect(() => {
-    void api<{ sponsors: { id: number; name: string; image: string }[] }>('/api/sponsors/active')
+    void api<{ sponsors: { id: number; name: string; image: string | null }[] }>('/api/sponsors/active')
       .then((data) => setRows(data.sponsors))
       .catch(() => undefined);
   }, []);
   if (rows.length === 0) return null;
   const sponsor = rows[0];
+  const showImage = Boolean(sponsor?.image) && !broken;
   return (
-    <p className="mt-4 flex items-center gap-3 text-xs text-amber-100/60">
-      {sponsor?.image ? <img alt="" src={absoluteUrl(sponsor.image)} className="h-8 w-16 rounded object-cover" /> : null}
-      {t('bar.sponsor')} {sponsor?.name}
-    </p>
+    <aside className="mt-4 flex items-center gap-3 rounded-2xl border border-amber-200/15 bg-stone-900/80 px-4 py-3">
+      {showImage ? (
+        <img
+          alt=""
+          src={absoluteUrl(sponsor!.image!)}
+          className="h-12 w-20 rounded-lg object-cover"
+          onError={() => setBroken(true)}
+        />
+      ) : (
+        <p className="text-base font-semibold text-amber-50">{sponsor?.name}</p>
+      )}
+      <p className="text-xs tracking-wide text-amber-100/60 uppercase">{t('bar.sponsor')}</p>
+    </aside>
   );
 }

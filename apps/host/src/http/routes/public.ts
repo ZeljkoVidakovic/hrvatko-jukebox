@@ -5,6 +5,13 @@ import { ensureOwner } from '../../services/staff.js';
 
 export function registerPublicRoutes(app: FastifyInstance, ctx: HostContext): void {
   app.get('/api/time', { config: { auth: 'public' } }, async () => ({ now: Date.now() }));
+  app.get('/api/join-link', { config: { auth: 'public' } }, async () => ({
+    shortUrl: ctx.net.shortJoinUrl(),
+    joinUrl: ctx.net.joinUrl(ctx.auth.joinToken(), ctx.hostId),
+  }));
+  app.get('/j', { config: { auth: 'public' } }, async (_request, reply) => {
+    return reply.redirect(ctx.net.joinUrl(ctx.auth.joinToken(), ctx.hostId));
+  });
 
   app.post('/api/setup', { config: { auth: 'localhost' } }, async (request) => {
     const body = setupBodySchema.parse(request.body);

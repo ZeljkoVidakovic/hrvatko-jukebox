@@ -27,7 +27,7 @@ export async function readTags(
   const parsed = await parseFile(file, { skipPostHeaders: true, duration: true });
   const common = parsed.common;
   const format = parsed.format;
-  const picture = common.picture?.[0]?.data ? Buffer.from(common.picture[0].data) : readFolderCover(file);
+  const picture = embeddedPicture(common.picture) ?? readFolderCover(file);
   const durationMs =
     typeof format.duration === 'number' && Number.isFinite(format.duration)
       ? Math.round(format.duration * 1000)
@@ -50,6 +50,12 @@ export async function readTags(
     bitrate,
     picture,
   };
+}
+
+function embeddedPicture(pictures: { type?: string; data?: Uint8Array }[] | undefined): Buffer | null {
+  if (!pictures?.length) return null;
+  const front = pictures.find((pic) => /front/i.test(pic.type ?? '')) ?? pictures[0];
+  return front?.data?.byteLength ? Buffer.from(front.data) : null;
 }
 
 function readFolderCover(file: string): Buffer | null {

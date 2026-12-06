@@ -103,7 +103,7 @@ export class SponsorService {
       id: row.id,
       name: row.name,
       linkUrl: row.link_url,
-      image: `/api/sponsor-image/${row.id}`,
+      image: row.image_file ? `/api/sponsor-image/${row.id}` : null,
       alt: row.alt_i18n ? (JSON.parse(row.alt_i18n) as I18nMap) : {},
       weight: row.weight,
       rotationSeconds: this.settings.get('sponsor_rotation_seconds'),
