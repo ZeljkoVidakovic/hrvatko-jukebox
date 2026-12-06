@@ -4,7 +4,7 @@
 ; User data stays in {%APPDATA}\HrvatkoJukebox and is not installed or deleted.
 
 #define AppName "Hrvatko Jukebox"
-#define AppVersion "0.1.0"
+#define AppVersion "0.2.0"
 
 [Setup]
 AppId={{7F4C2A91-6E18-4D3B-9A55-2C8E1B70D4F6}

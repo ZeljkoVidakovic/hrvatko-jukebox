@@ -6,16 +6,33 @@ import { openDatabase, type DB } from './db/index.js';
 import { createLogger, type Logger } from './logger.js';
 import { ensurePathDirs, resolvePaths, type AppPaths } from './paths.js';
 import { AuditLog } from './services/audit.js';
+import { BackupService } from './services/backup.js';
 import { BridgeService } from './services/bridge.js';
 import { AuthService } from './services/auth.js';
+import { CatalogService } from './services/catalog.js';
+import { EventService } from './services/events.js';
+import { FloorService } from './services/floor.js';
 import { LiveHub } from './services/hub.js';
+import { LedgerService } from './services/ledger.js';
 import { LibraryService } from './services/library.js';
+import { MembershipService } from './services/membership.js';
+import { MessageService } from './services/messages.js';
+import { createNotifier } from './services/native-notify.js';
 import { NetService } from './services/net.js';
+import { NotificationService } from './services/notifications.js';
+import { OrderingService } from './services/ordering.js';
 import { OutputService } from './services/output.js';
 import { PlayerService } from './services/player.js';
+import { currentParty } from './services/party.js';
 import { QueueService } from './services/queue.js';
 import { RadioService } from './services/radio.js';
+import { readModules } from './services/party.js';
+import { reconcileV2 } from './services/reconcile.js';
+import { SourceService } from './services/sources.js';
+import { SponsorService } from './services/sponsors.js';
+import { StaffService } from './services/staff.js';
 import { StreamTokens } from './services/stream-token.js';
+import { TokenService } from './services/tokens.js';
 import { UploadService } from './services/uploads.js';
 import { SettingsService } from './services/settings.js';
 
@@ -38,6 +55,19 @@ export interface HostContext {
   hub: LiveHub;
   auth: AuthService;
   audit: AuditLog;
+  staff: StaffService;
+  membership: MembershipService;
+  sources: SourceService;
+  ledger: LedgerService;
+  songTokens: TokenService;
+  events: EventService;
+  catalog: CatalogService;
+  ordering: OrderingService;
+  floor: FloorService;
+  messages: MessageService;
+  sponsors: SponsorService;
+  notifications: NotificationService;
+  backup: BackupService;
   net: NetService;
   output: OutputService;
   uploads: UploadService;
@@ -46,6 +76,7 @@ export interface HostContext {
   radio: RadioService;
   hostId: string;
   version: string;
+  stopTimers: () => void;
 }
 
 function readVersion(): string {
@@ -85,7 +116,79 @@ export function createContext(options: BuildOptions = {}): HostContext {
   const auth = new AuthService(db, settings, audit);
   const net = new NetService(settings, config.port);
   const hub = new LiveHub();
+  reconcileV2(db);
+  const staff = new StaffService(db, audit);
+  const ledger = new LedgerService(db, settings, audit);
+  const songTokens = new TokenService(db, settings, ledger, audit, hub);
+  const sources = new SourceService(db, settings);
   const queue = new QueueService(db, settings, library, hub);
+  queue.attachTokens({
+    enabled: () => {
+      const party = currentParty(db);
+      return party ? readModules(party.modules).tokens : false;
+    },
+    balance: (userId) => ledger.tokenBalance(queue.partyId, userId),
+    maxPaidPending: () => settings.event('max_paid_pending_per_user'),
+    paidPending: (userId) => songTokens.paidPending(userId),
+    priority: () => settings.event('paid_priority'),
+    spend: (userId, itemId) => {
+      ledger.tokenDelta({
+        partyId: queue.partyId,
+        userId,
+        delta: -1,
+        reason: 'spend',
+        refType: 'queue_item',
+        refId: String(itemId),
+        actor: { type: 'guest', id: userId },
+      });
+    },
+    refund: (userId, itemId, note) => {
+      ledger.tokenDelta({
+        partyId: queue.partyId,
+        userId,
+        delta: 1,
+        reason: 'refund',
+        refType: 'queue_item',
+        refId: String(itemId),
+        note,
+        actor: { type: 'system', id: null },
+      });
+    },
+  });
+  const events = new EventService(db, settings, audit, hub, queue, ledger, songTokens);
+  const catalog = new CatalogService(db, settings, audit, hub);
+  const native = createNotifier();
+  const notifications = new NotificationService(db, settings, hub, native);
+  const ordering = new OrderingService(db, settings, ledger, catalog, hub, audit, notifications);
+  const floor = new FloorService(db, ledger, hub);
+  const messages = new MessageService(db, settings, hub, notifications);
+  const sponsors = new SponsorService(db, settings, hub);
+  const backup = new BackupService(db, paths.backupsDir);
+  const membership = new MembershipService(db, settings, audit, hub, queue);
+  events.registerCloseCheck((partyId) => {
+    const tabs = db
+      .prepare(`SELECT id, status FROM tabs WHERE party_id = ? AND status IN ('open', 'bill_requested')`)
+      .all(partyId) as { id: number; status: string }[];
+    const owing = tabs.filter((tab) => ledger.balance(tab.id) > 0).length;
+    const bills = tabs.filter((tab) => tab.status === 'bill_requested').length;
+    const pending = db
+      .prepare(`SELECT count(*) AS n FROM token_purchases WHERE party_id = ? AND status = 'requested'`)
+      .get(partyId) as { n: number };
+    return [
+      { code: 'open_tabs', count: owing },
+      { code: 'bill_requested', count: bills },
+      { code: 'token_purchases', count: pending.n },
+    ];
+  });
+  const timer = setInterval(() => {
+    try {
+      songTokens.expireDue();
+      notifications.escalate();
+    } catch {
+      /* a closed database during shutdown */
+    }
+  }, 60_000);
+  timer.unref?.();
   const player = new PlayerService(hub, settings, log, {
     ipcPath: paths.mpvSocket,
     playerBin: config.playerBin,
@@ -113,6 +216,19 @@ export function createContext(options: BuildOptions = {}): HostContext {
     hub,
     auth,
     audit,
+    staff,
+    membership,
+    sources,
+    ledger,
+    songTokens,
+    events,
+    catalog,
+    ordering,
+    floor,
+    messages,
+    sponsors,
+    notifications,
+    backup,
     net,
     output,
     uploads,
@@ -121,6 +237,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
     radio,
     hostId,
     version: readVersion(),
+    stopTimers: () => clearInterval(timer),
   };
 }
 

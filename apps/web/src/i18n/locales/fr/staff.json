@@ -1,0 +1,22 @@
+{
+  "title": "Équipe",
+  "id": "Identifiant",
+  "pin": "PIN",
+  "signIn": "Connexion",
+  "signOut": "Déconnexion",
+  "approvals": "Demandes",
+  "members": "Invités",
+  "events": "Soirées",
+  "tokens": "Jetons",
+  "menu": "Carte",
+  "orders": "Commandes",
+  "floor": "Plan",
+  "inbox": "Messages",
+  "sponsors": "Sponsors",
+  "reports": "Rapports",
+  "settings": "Réglages",
+  "approve": "Accepter",
+  "deny": "Refuser",
+  "empty": "Rien en attente",
+  "startEvent": "Ouvrir la soirée"
+}

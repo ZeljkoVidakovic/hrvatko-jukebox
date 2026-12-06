@@ -34,6 +34,7 @@ export interface QueueItemView {
   addedBy: { id: string | null; nickname: string | null };
   addedByAdmin: boolean;
   auto: boolean;
+  paidToken?: boolean;
   status: ItemStatus;
   sortKey: number;
 }
@@ -54,7 +55,7 @@ export interface QuotaView {
   remaining: number | null;
 }
 
-export type ClientMessage = { type: 'auth'; userToken?: string; adminToken?: string };
+export type ClientMessage = { type: 'auth'; userToken?: string; adminToken?: string; staffToken?: string };
 
 export type ServerMessage =
   | { type: 'ready'; rev: number }
@@ -103,4 +104,48 @@ export type ServerMessage =
       deviceName: string | null;
       platform: string | null;
       lastSeen: number | null;
-    };
+    }
+  | { type: 'membership.updated'; status: string; reason?: string }
+  | { type: 'approvals.updated'; eventJoinPending?: number; tokenPending?: number; tableJoinPending?: number }
+  | { type: 'members.updated' }
+  | {
+      type: 'event.updated';
+      id: string;
+      name: string | null;
+      mode: string;
+      modules: Record<string, boolean>;
+      lifecycle: string;
+    }
+  | { type: 'venue.updated' }
+  | { type: 'tokens.updated'; balance: number; freeSlots: { limit: number | null; used: number } }
+  | { type: 'token.purchase.updated'; id: number; status: string }
+  | { type: 'tab.updated'; tabId: number; balanceMinor: number; status: string }
+  | { type: 'menu.updated'; rev: number }
+  | { type: 'table.updated'; tableSessionId: number }
+  | { type: 'table.members.updated'; tableSessionId: number }
+  | { type: 'table.closed'; tableSessionId: number }
+  | { type: 'order.created'; orderId: number; tableSessionId: number | null }
+  | { type: 'order.updated'; orderId: number; status: string; tableSessionId: number | null }
+  | {
+      type: 'notification.created';
+      id: number;
+      notificationType: string;
+      severity: string;
+      tableSessionId: number | null;
+    }
+  | { type: 'notification.resolved'; id: number }
+  | { type: 'notification.escalated'; id: number; notificationType: string }
+  | { type: 'floor.layout.updated'; planId: number; rev: number }
+  | {
+      type: 'floor.table.patch';
+      tableId: number;
+      state: string;
+      openOrders: number;
+      newOrders: number;
+      tabValueMinor: number;
+      bubbles: string[];
+    }
+  | { type: 'thread.updated'; threadId: number }
+  | { type: 'message.created'; threadId: number; messageId: number; userId: string }
+  | { type: 'announcement.updated' }
+  | { type: 'sponsors.updated'; rev: number };

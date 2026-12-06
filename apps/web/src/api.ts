@@ -15,6 +15,30 @@ export function adminToken(): string | null {
   return localStorage.getItem('hj.adminToken');
 }
 
+export function staffToken(): string | null {
+  return localStorage.getItem('hj.staffToken');
+}
+
+/** Staff calls use the staff bearer only. A waiter token is never stored as the admin token. */
+export async function staffApi<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
+  const token = staffToken();
+  if (token) headers.set('authorization', `Bearer ${token}`);
+  const res = await fetch(absoluteUrl(path), { ...init, headers });
+  const text = await res.text();
+  const body: unknown = text ? JSON.parse(text) : {};
+  if (!res.ok) {
+    let message = `HTTP ${res.status}`;
+    if (body && typeof body === 'object' && 'error' in body) {
+      const error = (body as { error?: { message?: string; code?: string } }).error;
+      if (error?.message) message = error.message;
+    }
+    throw new Error(message);
+  }
+  return body as T;
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json');

@@ -330,31 +330,47 @@ export class LibraryService {
     return hash;
   }
 
-  search(q: string, limit: number, offset: number): { tracks: TrackRow[]; total: number } {
+  search(
+    q: string,
+    limit: number,
+    offset: number,
+    scope?: { sql: string; params: (string | number)[] } | null,
+  ): { tracks: TrackRow[]; total: number } {
     const match = toFtsQuery(q);
-    if (!match) return this.listTracks('title', limit, offset);
+    if (!match) return this.listTracks('title', limit, offset, scope);
+    const extra = scope ? ` AND ${scope.sql}` : '';
+    const params = scope?.params ?? [];
     const total = this.db
       .prepare(
         `SELECT count(*) AS n FROM tracks t JOIN tracks_fts ON tracks_fts.rowid = t.id
-         WHERE tracks_fts MATCH ? AND t.missing = 0`,
+         WHERE tracks_fts MATCH ? AND t.missing = 0${extra}`,
       )
-      .get(match) as { n: number };
+      .get(match, ...params) as { n: number };
     const tracks = this.db
       .prepare(
         `SELECT t.* FROM tracks t JOIN tracks_fts ON tracks_fts.rowid = t.id
-         WHERE tracks_fts MATCH ? AND t.missing = 0
+         WHERE tracks_fts MATCH ? AND t.missing = 0${extra}
          ORDER BY bm25(tracks_fts) LIMIT ? OFFSET ?`,
       )
-      .all(match, limit, offset) as TrackRow[];
+      .all(match, ...params, limit, offset) as TrackRow[];
     return { tracks, total: total.n };
   }
 
-  listTracks(sort: string, limit: number, offset: number): { tracks: TrackRow[]; total: number } {
-    const column = sort === 'artist' ? 'artist' : sort === 'added' ? 'added_at' : 'title';
-    const total = this.db.prepare('SELECT count(*) AS n FROM tracks WHERE missing = 0').get() as { n: number };
+  listTracks(
+    sort: string,
+    limit: number,
+    offset: number,
+    scope?: { sql: string; params: (string | number)[] } | null,
+  ): { tracks: TrackRow[]; total: number } {
+    const column = sort === 'artist' ? 't.artist' : sort === 'added' ? 't.added_at' : 't.title';
+    const extra = scope ? ` AND ${scope.sql}` : '';
+    const params = scope?.params ?? [];
+    const total = this.db
+      .prepare(`SELECT count(*) AS n FROM tracks t WHERE t.missing = 0${extra}`)
+      .get(...params) as { n: number };
     const tracks = this.db
-      .prepare(`SELECT * FROM tracks WHERE missing = 0 ORDER BY ${column} COLLATE NOCASE LIMIT ? OFFSET ?`)
-      .all(limit, offset) as TrackRow[];
+      .prepare(`SELECT t.* FROM tracks t WHERE t.missing = 0${extra} ORDER BY ${column} COLLATE NOCASE LIMIT ? OFFSET ?`)
+      .all(...params, limit, offset) as TrackRow[];
     return { tracks, total: total.n };
   }
 
@@ -362,25 +378,27 @@ export class LibraryService {
     return this.db.prepare('SELECT * FROM tracks WHERE id = ?').get(id) as TrackRow | undefined;
   }
 
-  artists(): { name: string; tracks: number }[] {
+  artists(scope?: { sql: string; params: (string | number)[] } | null): { name: string; tracks: number }[] {
+    const extra = scope ? ` AND ${scope.sql}` : '';
     return this.db
       .prepare(
-        `SELECT artist AS name, count(*) AS tracks FROM tracks
-         WHERE missing = 0 AND artist IS NOT NULL AND artist != ''
-         GROUP BY artist COLLATE NOCASE ORDER BY artist COLLATE NOCASE`,
+        `SELECT t.artist AS name, count(*) AS tracks FROM tracks t
+         WHERE t.missing = 0 AND t.artist IS NOT NULL AND t.artist != ''${extra}
+         GROUP BY t.artist COLLATE NOCASE ORDER BY t.artist COLLATE NOCASE`,
       )
-      .all() as { name: string; tracks: number }[];
+      .all(...(scope?.params ?? [])) as { name: string; tracks: number }[];
   }
 
-  albums(): { id: string; artist: string; album: string; tracks: number }[] {
+  albums(scope?: { sql: string; params: (string | number)[] } | null): { id: string; artist: string; album: string; tracks: number }[] {
+    const extra = scope ? ` AND ${scope.sql}` : '';
     const rows = this.db
       .prepare(
-        `SELECT coalesce(album_artist, artist, '') AS artist, coalesce(album, '') AS album, count(*) AS tracks
-         FROM tracks WHERE missing = 0 AND album IS NOT NULL AND album != ''
-         GROUP BY album COLLATE NOCASE, artist COLLATE NOCASE
-         ORDER BY album COLLATE NOCASE`,
+        `SELECT coalesce(t.album_artist, t.artist, '') AS artist, coalesce(t.album, '') AS album, count(*) AS tracks
+         FROM tracks t WHERE t.missing = 0 AND t.album IS NOT NULL AND t.album != ''${extra}
+         GROUP BY t.album COLLATE NOCASE, artist COLLATE NOCASE
+         ORDER BY t.album COLLATE NOCASE`,
       )
-      .all() as { artist: string; album: string; tracks: number }[];
+      .all(...(scope?.params ?? [])) as { artist: string; album: string; tracks: number }[];
     return rows.map((row) => ({ ...row, id: albumKey(row.artist, row.album) }));
   }
 
@@ -395,12 +413,17 @@ export class LibraryService {
       .all(decoded.album, decoded.artist) as TrackRow[];
   }
 
-  folders(rootId: number, dir: string): { subfolders: { name: string; trackCount: number }[]; tracks: TrackRow[] } {
+  folders(
+    rootId: number,
+    dir: string,
+    scope?: { sql: string; params: (string | number)[] } | null,
+  ): { subfolders: { name: string; trackCount: number; selectable: boolean }[]; tracks: TrackRow[] } {
     const root = this.listRoots().find((item) => item.id === rootId);
     if (!root) throw new HttpError(404, 'NOT_FOUND', 'Library root not found');
+    const extra = scope ? ` AND ${scope.sql}` : '';
     const rows = this.db
-      .prepare(`SELECT rel_dir FROM tracks WHERE root_id = ? AND missing = 0 AND rel_dir != ''`)
-      .all(rootId) as { rel_dir: string }[];
+      .prepare(`SELECT rel_dir FROM tracks t WHERE t.root_id = ? AND t.missing = 0 AND t.rel_dir != ''${extra}`)
+      .all(rootId, ...(scope?.params ?? [])) as { rel_dir: string }[];
     const counts = new Map<string, number>();
     for (const row of rows) {
       const name = childFolder(row.rel_dir, dir);
@@ -409,19 +432,20 @@ export class LibraryService {
     }
     const tracks = this.db
       .prepare(
-        `SELECT * FROM tracks WHERE root_id = ? AND rel_dir = ? AND missing = 0 ORDER BY title COLLATE NOCASE`,
+        `SELECT t.* FROM tracks t WHERE t.root_id = ? AND t.rel_dir = ? AND t.missing = 0${extra} ORDER BY t.title COLLATE NOCASE`,
       )
-      .all(rootId, dir) as TrackRow[];
+      .all(rootId, dir, ...(scope?.params ?? [])) as TrackRow[];
     const subfolders = [...counts.entries()]
-      .map(([name, trackCount]) => ({ name, trackCount }))
+      .map(([name, trackCount]) => ({ name, trackCount, selectable: trackCount > 0 }))
       .sort((a, b) => a.name.localeCompare(b.name));
     return { subfolders, tracks };
   }
 
-  random(limit: number): TrackRow[] {
+  random(limit: number, scope?: { sql: string; params: (string | number)[] } | null): TrackRow[] {
+    const extra = scope ? ` AND ${scope.sql}` : '';
     return this.db
-      .prepare('SELECT * FROM tracks WHERE missing = 0 ORDER BY random() LIMIT ?')
-      .all(limit) as TrackRow[];
+      .prepare(`SELECT t.* FROM tracks t WHERE t.missing = 0${extra} ORDER BY random() LIMIT ?`)
+      .all(...(scope?.params ?? []), limit) as TrackRow[];
   }
 
   readArt(hash: string): { bytes: Buffer; mime: string } | null {

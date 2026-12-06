@@ -2,7 +2,7 @@
 
 The host is a Windows 11 PC on the same Wi-Fi as the phones. Nothing is stored in the cloud. The installer puts the program in `C:\Program Files\HrvatkoJukebox`. The database, artwork, radio icons, logs, and config stay in `%APPDATA%\HrvatkoJukebox` and are kept across upgrades and uninstall.
 
-This document was written on a Linux machine. **The installer was not compiled and was not run.** There is no `HrvatkoJukebox-Setup-*.exe` in this commit. Screenshot slots below are empty on purpose.
+This document was written on a Linux machine. **The installer was not compiled and was not run.** There is no `HrvatkoJukebox-Setup-*.exe` in this commit. The script version is 0.2.0. The tray, named pipes, WASAPI device picker, and Inno Setup compile were not executed here. Screenshot slots below are empty on purpose.
 
 ## What you need
 

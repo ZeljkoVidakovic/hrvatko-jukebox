@@ -1,4 +1,6 @@
 import { loginBodySchema, passwordChangeSchema, renameUserSchema, settingsPatchSchema } from '@hrvatko-jukebox/shared';
+import { ensureOwner } from '../../services/staff.js';
+import { sha256 } from '../../util/hash.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { HostContext } from '../../context.js';
@@ -10,6 +12,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
     const body = loginBodySchema.parse(request.body);
     try {
       const session = ctx.auth.login(body.password, request.ip, request.headers['user-agent']);
+      ensureOwner(ctx.db, ctx.settings.raw('admin_password_hash'));
+      ctx.staff.openOwnerSession(sha256(session.adminToken), request.ip, request.headers['user-agent']);
       return session;
     } catch (error) {
       if (error instanceof HttpError && error.status === 429) {
@@ -33,6 +37,9 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
   app.post('/api/admin/password', { config: { auth: 'admin' } }, async (request) => {
     const body = passwordChangeSchema.parse(request.body);
     ctx.auth.changePassword(body.old, body.new);
+    ensureOwner(ctx.db, ctx.settings.raw('admin_password_hash'));
+    const owner = ctx.staff.ownerId();
+    if (owner) ctx.db.prepare('DELETE FROM staff_sessions WHERE staff_id = ?').run(owner);
     return { ok: true };
   });
 
@@ -73,6 +80,28 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
       httpsEnabled: 'https_enabled',
       chosenLanIp: 'chosen_lan_ip',
       guestsCanChangeVolume: 'guests_can_change_volume',
+      joinApproval: 'join_approval',
+      autoApproveReturningMinutes: 'auto_approve_returning_minutes',
+      waitersCanApproveTokens: 'waiters_can_approve_tokens',
+      waitersCanGrantTokens: 'waiters_can_grant_tokens',
+      waitersControlQueue: 'waiters_control_queue',
+      waiterMaxDiscountPct: 'waiter_max_discount_pct',
+      kickRemovesQueue: 'kick_removes_queue',
+      tableOpenRequiresStaff: 'table_open_requires_staff',
+      guestCanCreateTables: 'guest_can_create_tables',
+      ordersRequireAccept: 'orders_require_accept',
+      allowOrderingWithoutTable: 'allow_ordering_without_table',
+      tableTabVisibility: 'table_tab_visibility',
+      enforceSeats: 'enforce_seats',
+      hideSoldOut: 'hide_sold_out',
+      tabCreditLimitMinor: 'tab_credit_limit_minor',
+      escalateOrderAfterMin: 'escalate_order_after_min',
+      escalateJoinAfterMin: 'escalate_join_after_min',
+      escalateBillAfterMin: 'escalate_bill_after_min',
+      messageMaxLen: 'message_max_len',
+      sponsorRotationSeconds: 'sponsor_rotation_seconds',
+      retentionDays: 'retention_days',
+      ledgerHashChain: 'ledger_hash_chain',
     };
     for (const [field, key] of Object.entries(map)) {
       if (field in body) ctx.settings.set(key, body[field as keyof typeof body] as Settings[SettingKey]);

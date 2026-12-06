@@ -28,6 +28,7 @@ export interface QueueItemRow {
   ended_at: number | null;
   position_ms: number;
   auto: number;
+  paid_token: number;
   nickname: string | null;
 }
 
@@ -40,6 +41,19 @@ export class QueueService {
     syncPrefetch?: () => Promise<void>;
   } | null = null;
   private readonly addLimits = new RateLimit();
+  private tokenGate: {
+    enabled: () => boolean;
+    balance: (userId: string) => number;
+    maxPaidPending: () => number;
+    paidPending: (userId: string) => number;
+    priority: () => 'none' | 'bump';
+    spend: (userId: string, itemId: number) => void;
+    refund: (userId: string, itemId: number, note: string) => void;
+  } | null = null;
+
+  attachTokens(gate: NonNullable<QueueService['tokenGate']>): void {
+    this.tokenGate = gate;
+  }
 
   constructor(
     private readonly db: DB,
@@ -110,6 +124,7 @@ export class QueueService {
 
   private insertQueued(actor: QueueActor, trackId: number, userId: string, auto = false): number {
     this.db.exec('BEGIN IMMEDIATE');
+    let paidToken = 0;
     try {
       if (!actor.isAdmin) {
         if (this.settings.get('party_mode') !== 'party') {
@@ -119,13 +134,27 @@ export class QueueService {
           | { banned: number }
           | undefined;
         if (banned?.banned) throw new HttpError(403, 'BANNED', 'You cannot use this party');
-        const limit = this.settings.get('per_user_limit');
-        if (limit != null) {
-          const used = this.usage(userId);
-          if (used >= limit) {
+        const limit = this.settings.event('per_user_limit');
+        const used = this.usage(userId);
+        const balance = this.tokenGate?.balance(userId) ?? 0;
+        const tokensOn = this.tokenGate?.enabled() ?? false;
+        if (limit != null && used >= limit) {
+          const pending = this.tokenGate?.paidPending(userId) ?? 0;
+          const maxPending = this.tokenGate?.maxPaidPending() ?? 5;
+          if (tokensOn && balance >= 1 && pending < maxPending) {
+            paidToken = 1;
+          } else if (tokensOn && balance >= 1 && pending >= maxPending) {
+            throw new HttpError(409, 'PAID_PENDING_LIMIT', 'Too many paid songs are still waiting', {
+              limit,
+              used,
+              tokenBalance: balance,
+            });
+          } else {
             throw new HttpError(409, 'LIMIT_REACHED', 'You already have the maximum number of songs waiting', {
               limit,
               used,
+              tokenBalance: balance,
+              canBuyTokens: tokensOn && this.settings.event('token_price_minor') > 0,
             });
           }
         }
@@ -155,14 +184,17 @@ export class QueueService {
       }
       const waiting = this.db
         .prepare(
-          `SELECT user_id, added_by_admin, sort_key FROM queue_items
+          `SELECT user_id, added_by_admin, sort_key, paid_token FROM queue_items
            WHERE party_id = ? AND status = 'queued' ORDER BY sort_key, id`,
         )
-        .all(this.partyId) as { user_id: string | null; added_by_admin: number; sort_key: number }[];
-      const sortKey =
-        this.settings.get('queue_mode') === 'fair'
+        .all(this.partyId) as { user_id: string | null; added_by_admin: number; sort_key: number; paid_token: number }[];
+      const bump = paidToken === 1 && this.tokenGate?.priority() === 'bump';
+      const pool = bump ? waiting.filter((row) => row.paid_token === paidToken) : waiting;
+      const sortKey = bump
+        ? this.bumpedKey(waiting, paidToken === 1)
+        : this.settings.get('queue_mode') === 'fair'
           ? fairSortKey(
-              waiting.map((row) => ({
+              pool.map((row) => ({
                 userId: row.user_id,
                 addedByAdmin: row.added_by_admin === 1,
                 sortKey: row.sort_key,
@@ -177,12 +209,14 @@ export class QueueService {
               .get(this.partyId) as { maxKey: number }).maxKey + 1);
       const info = this.db
         .prepare(
-          `INSERT INTO queue_items(party_id, track_id, user_id, added_by_admin, sort_key, status, added_at, auto)
-           VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)`,
+          `INSERT INTO queue_items(party_id, track_id, user_id, added_by_admin, sort_key, status, added_at, auto, paid_token)
+           VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)`,
         )
-        .run(this.partyId, trackId, userId, actor.isAdmin || auto ? 1 : 0, sortKey, Date.now(), auto ? 1 : 0);
+        .run(this.partyId, trackId, userId, actor.isAdmin || auto ? 1 : 0, sortKey, Date.now(), auto ? 1 : 0, paidToken);
+      const itemId = Number(info.lastInsertRowid);
+      if (paidToken === 1) this.tokenGate?.spend(userId, itemId);
       this.db.exec('COMMIT');
-      return Number(info.lastInsertRowid);
+      return itemId;
     } catch (error) {
       try {
         this.db.exec('ROLLBACK');
@@ -191,6 +225,18 @@ export class QueueService {
       }
       throw error;
     }
+  }
+
+  /** Paid songs wait ahead of free songs, still in the order they were bought. */
+  private bumpedKey(waiting: { sort_key: number; paid_token: number }[], paid: boolean): number {
+    const paidKeys = waiting.filter((row) => row.paid_token === 1).map((row) => row.sort_key);
+    const freeKeys = waiting.filter((row) => row.paid_token !== 1).map((row) => row.sort_key);
+    if (paid) {
+      if (paidKeys.length > 0) return Math.max(...paidKeys) + 0.001;
+      if (freeKeys.length > 0) return Math.min(...freeKeys) - 1;
+    }
+    const max = waiting.reduce((highest, row) => Math.max(highest, row.sort_key), 0);
+    return max + 1;
   }
 
   private items(where: string): QueueItemRow[] {
@@ -304,6 +350,7 @@ export class QueueService {
       this.db
         .prepare(`UPDATE queue_items SET status = 'removed', ended_at = ? WHERE id = ?`)
         .run(Date.now(), itemId);
+      if (row.paid_token === 1 && row.user_id) this.tokenGate?.refund(row.user_id, itemId, 'removed');
       if (row.user_id) {
         this.hub.send(row.user_id, {
           type: 'notice',
@@ -354,10 +401,13 @@ export class QueueService {
     run();
   }
 
-  markPlayed(itemId: number, completed: boolean): void {
+  markPlayed(itemId: number, completed: boolean, reason?: 'skip' | 'error'): void {
     const row = this.byId(itemId);
     if (!row) return;
     const status = completed ? 'played' : 'skipped';
+    if (!completed && reason === 'error' && row.paid_token === 1 && row.user_id) {
+      this.tokenGate?.refund(row.user_id, itemId, 'error');
+    }
     this.db
       .prepare(`UPDATE queue_items SET status = ?, ended_at = ? WHERE id = ? AND status = 'playing'`)
       .run(status, Date.now(), itemId);
@@ -421,14 +471,14 @@ export class QueueService {
     const row = this.db
       .prepare(
         `SELECT count(*) AS n FROM queue_items
-         WHERE party_id = ? AND user_id = ? AND status = 'queued' AND added_by_admin = 0`,
+         WHERE party_id = ? AND user_id = ? AND status = 'queued' AND added_by_admin = 0 AND paid_token = 0`,
       )
       .get(this.partyId, userId) as { n: number };
     return row.n;
   }
 
   quota(userId: string): QuotaView {
-    const limit = this.settings.get('per_user_limit');
+    const limit = this.settings.event('per_user_limit');
     const used = this.usage(userId);
     return { limit, used, remaining: limit == null ? null : Math.max(0, limit - used) };
   }
@@ -554,6 +604,7 @@ function presentItem(row: QueueItemRow, track: TrackRow | undefined) {
     addedBy: { id: row.user_id, nickname: row.nickname },
     addedByAdmin: row.added_by_admin === 1,
     auto: row.auto === 1,
+    paidToken: row.paid_token === 1,
     status: row.status as 'queued' | 'playing' | 'played' | 'skipped' | 'removed',
     sortKey: row.sort_key,
   };

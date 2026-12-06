@@ -720,6 +720,17 @@ function Join({ onDone }: { onDone: () => void }) {
   const [joinToken, setJoinToken] = useState(params.get('t') || sessionStorage.getItem('hj.joinToken') || '');
   const [nickname, setNickname] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  if (pending) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
+        <h1 className="text-3xl font-semibold text-amber-100">{t('jukebox.pendingTitle')}</h1>
+        <p>{t('jukebox.pendingBody')}</p>
+        <p className="text-sm text-amber-100/70">{t('errors.notApproved')}</p>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
@@ -729,13 +740,17 @@ function Join({ onDone }: { onDone: () => void }) {
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          void api<{ userToken: string; user: { nickname: string } }>('/api/join', {
+          void api<{ userToken: string; user: { nickname: string }; status?: string }>('/api/join', {
             method: 'POST',
             body: JSON.stringify({ joinToken, nickname }),
           })
             .then((result) => {
               localStorage.setItem('hj.userToken', result.userToken);
               localStorage.setItem('hj.nickname', result.user.nickname);
+              if (result.status === 'pending') {
+                setPending(true);
+                return;
+              }
               onDone();
             })
             .catch((err: unknown) => setError(err instanceof Error ? err.message : t('couldNotJoin')));
@@ -757,6 +772,7 @@ function Join({ onDone }: { onDone: () => void }) {
           onChange={(event) => setNickname(event.target.value)}
         />
         {error ? <p className="text-sm text-red-200">{error}</p> : null}
+        <p className="text-sm text-amber-100/70">{t('common.privacy')}</p>
         <button type="submit" className="rounded-xl bg-amber-500 px-4 py-3 font-medium text-stone-950">
           {t('join')}
         </button>

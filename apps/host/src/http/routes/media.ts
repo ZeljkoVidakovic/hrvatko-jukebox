@@ -36,6 +36,10 @@ export function registerMediaRoutes(app: FastifyInstance, ctx: HostContext): voi
     const track = ctx.library.getTrack(params.trackId);
     const root = track ? ctx.library.listRoots().find((item) => item.id === track.root_id) : undefined;
     if (!track || !root) throw new HttpError(404, 'NOT_FOUND', 'Track not found');
+    const listener = listenerId(ctx, request);
+    if (listener.userId && !listener.staff && !ctx.sources.guestMayStream(listener.userId, track, ctx.queue.partyId)) {
+      throw new HttpError(403, 'SOURCE_NOT_ALLOWED', 'That song is not in a folder guests can use');
+    }
     const file = path.join(root.path, ...track.rel_path.split('/'));
     if (!fs.existsSync(file)) throw new HttpError(404, 'NOT_FOUND', 'File is missing');
     if (query.transcode === '1') {
@@ -128,6 +132,14 @@ export function registerMediaRoutes(app: FastifyInstance, ctx: HostContext): voi
     ctx.uploads.deleteTrack(params.trackId);
     return { ok: true };
   });
+}
+
+function listenerId(ctx: HostContext, request: FastifyRequest): { userId: string | null; staff: boolean } {
+  const header = request.headers.authorization;
+  const token = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
+  const staff = ctx.staff.fromToken(token);
+  const user = ctx.auth.userFromToken(token);
+  return { userId: user?.id ?? null, staff: Boolean(staff) || ctx.auth.adminFromToken(token) };
 }
 
 function authorised(ctx: HostContext, request: FastifyRequest, trackId: number, token: string | undefined): boolean {

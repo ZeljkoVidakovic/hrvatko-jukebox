@@ -13,6 +13,10 @@ export interface AppPaths {
   certDir: string;
   mpvSocket: string;
   webDist: string | null;
+  backupsDir: string;
+  productImagesDir: string;
+  sponsorImagesDir: string;
+  venueDir: string;
 }
 
 function windowsAppData(env: NodeJS.ProcessEnv, home: string): string {
@@ -55,11 +59,25 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env, override?: Pa
     certDir: path.join(dataDir, 'certs'),
     mpvSocket,
     webDist: fs.existsSync(path.join(webCandidate, 'index.html')) ? webCandidate : null,
+    backupsDir: path.join(dataDir, 'backups'),
+    productImagesDir: path.join(dataDir, 'product-images'),
+    sponsorImagesDir: path.join(dataDir, 'sponsor-images'),
+    venueDir: path.join(dataDir, 'venue'),
   };
 }
 
 export function ensurePathDirs(paths: AppPaths): void {
-  for (const dir of [paths.dataDir, paths.uploadsDir, paths.artDir, paths.radioIconsDir, paths.logsDir]) {
+  for (const dir of [
+    paths.dataDir,
+    paths.uploadsDir,
+    paths.artDir,
+    paths.radioIconsDir,
+    paths.logsDir,
+    paths.backupsDir,
+    paths.productImagesDir,
+    paths.sponsorImagesDir,
+    paths.venueDir,
+  ]) {
     fs.mkdirSync(dir, { recursive: true });
   }
 }

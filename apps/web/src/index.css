@@ -2,7 +2,24 @@
 
 :root {
   color-scheme: dark;
-  font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+  font-family: Inter, 'Segoe UI', 'Helvetica Neue', sans-serif;
+  --hj-bg: #1c1917;
+  --hj-fg: #fafaf9;
+  --hj-accent: #7c2d12;
+  --hj-danger: #b91c1c;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --hj-bg: #fafaf9;
+  --hj-fg: #1c1917;
+  --hj-accent: #7c2d12;
+  --hj-danger: #b91c1c;
+}
+
+.staff-shell {
+  background: var(--hj-bg);
+  color: var(--hj-fg);
 }
 
 body {

@@ -11,8 +11,13 @@ export function registerQueueRoutes(app: FastifyInstance, ctx: HostContext): voi
 
   app.post('/api/queue', { config: { auth: 'user' } }, async (request, reply) => {
     const body = addQueueBodySchema.parse(request.body);
+    const staff = Boolean(request.staffId) || request.isAdmin;
+    if (!staff && request.userId) {
+      const track = ctx.library.getTrack(body.trackId);
+      if (track) ctx.sources.assertCanAdd(track, request.userId);
+    }
     const item = await ctx.queue.add(
-      { isAdmin: request.isAdmin, userId: request.userId },
+      { isAdmin: staff, userId: request.userId },
       body.trackId,
     );
     return reply.code(201).send({ itemId: item.id, queue: ctx.queue.list() });

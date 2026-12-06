@@ -8,7 +8,7 @@ Optional HTTPS is off unless the admin sets `https_enabled`. The host then gener
 
 ## What was not run here
 
-This build machine has JDK 21 and does not have an Android SDK (`ANDROID_HOME` is unset). `./gradlew assembleDebug` was not run, and no APK was installed. The steps below are what to run on a Windows or macOS machine with Android Studio.
+This build machine has JDK 21 and does not have an Android SDK (`ANDROID_HOME` is unset). `./gradlew assembleDebug` was not run, and no APK was installed. The staff alert plugin at `apps/android/plugins/staff-alerts` is source only and was not compiled. The steps below are what to run on a Windows or macOS machine with Android Studio.
 
 ## Build a debug APK
 

@@ -1,0 +1,22 @@
+{
+  "title": "Obsługa",
+  "id": "Id obsługi",
+  "pin": "PIN",
+  "signIn": "Zaloguj",
+  "signOut": "Wyloguj",
+  "approvals": "Prośby",
+  "members": "Goście",
+  "events": "Wieczory",
+  "tokens": "Żetony",
+  "menu": "Karta",
+  "orders": "Zamówienia",
+  "floor": "Plan",
+  "inbox": "Wiadomości",
+  "sponsors": "Sponsorzy",
+  "reports": "Raporty",
+  "settings": "Ustawienia",
+  "approve": "Zatwierdź",
+  "deny": "Odrzuć",
+  "empty": "Nic nie czeka",
+  "startEvent": "Zacznij wieczór"
+}

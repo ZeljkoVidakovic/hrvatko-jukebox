@@ -18,6 +18,7 @@ import { registerRadioRoutes } from './routes/radio.js';
 import { registerLibraryRoutes } from './routes/library.js';
 import { registerMediaRoutes } from './routes/media.js';
 import { registerPublicRoutes } from './routes/public.js';
+import { registerV2Routes } from './routes/v2.js';
 import { registerOutputRoutes } from './routes/output.js';
 import { registerPlayerRoutes } from './routes/player.js';
 import { registerQueueRoutes } from './routes/queue.js';
@@ -38,10 +39,10 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
   ctx.output.start();
   const https =
     options.serveHttps && ctx.settings.get('https_enabled') ? await httpsCredentials(ctx) : undefined;
-  const app = Fastify({ logger: false, ...(https ? { https } : {}) });
+  const app = Fastify({ logger: false, bodyLimit: 6 * 1024 * 1024, ...(https ? { https } : {}) });
   await app.register(cors, {
     origin: ['capacitor://localhost', 'http://localhost', 'https://localhost'],
-    allowedHeaders: ['content-type', 'authorization', 'x-admin-token', 'x-user-token'],
+    allowedHeaders: ['content-type', 'authorization', 'x-admin-token', 'x-user-token', 'idempotency-key'],
   });
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
@@ -63,6 +64,7 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
   });
   registerAuth(app, ctx);
   registerPublicRoutes(app, ctx);
+  registerV2Routes(app, ctx);
   registerAdminRoutes(app, ctx);
 
   app.setErrorHandler((error, _request, reply) => {
@@ -86,7 +88,8 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
     ctx.radio.close();
     ctx.output.stop();
     ctx.library.close();
-    await ctx.player.stop();
+    await     ctx.player.stop();
+    ctx.stopTimers();
     ctx.db.close();
   });
 

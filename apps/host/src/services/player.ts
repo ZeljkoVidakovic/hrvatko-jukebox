@@ -233,7 +233,7 @@ export class PlayerService {
     const resolved = this.queue.trackFile(itemId);
     if (!resolved || !fs.existsSync(resolved.file)) {
       this.queue.markMissing(row.track_id);
-      this.queue.markPlayed(itemId, false);
+      this.queue.markPlayed(itemId, false, 'error');
       this.currentItemId = null;
       this.fileLoaded = false;
       this.queue.publish();
@@ -261,7 +261,7 @@ export class PlayerService {
     } catch (error) {
       this.log.warn('loadfile failed', error);
       this.fileLoaded = false;
-      this.queue.markPlayed(itemId, false);
+      this.queue.markPlayed(itemId, false, 'error');
       this.currentItemId = null;
       const next = this.queue.nextQueuedId();
       if (next) await this.playItem(next);
