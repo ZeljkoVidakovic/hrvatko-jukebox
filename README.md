@@ -11,11 +11,11 @@ pnpm install
 pnpm dev
 ```
 
-The host listens on port 8787. Open `http://localhost:8787` on the PC and choose an admin password. The QR code for phones is on `http://localhost:8787/host`. Playback needs `mpv` on `PATH` or `MPV_PATH`. The output bridge and the radio relay also need `ffmpeg` or `FFMPEG_PATH`.
+The host listens on port 8787. Open `http://localhost:8787` on the PC when the web app has been built, or `http://localhost:5173` while `pnpm dev` is running. Choose an admin password and Party mode so guests can add songs. The QR code for phones is on `http://localhost:8787/host`. Playback needs `mpv` on `PATH` or `MPV_PATH`. The output bridge and the radio relay also need `ffmpeg` or `FFMPEG_PATH`.
 
 The UI language picker offers English, Hrvatski, Français, Deutsch, and Polski. It is stored in the browser as `hj.lang`. The original jukebox screens are written in English and Croatian; the other three languages fall back to English there. Staff and party strings exist in all five. See [docs/TRANSLATION_REVIEW.md](docs/TRANSLATION_REVIEW.md).
 
-Staff sign in at `/staff`. Song tokens, a product menu, tabs, and a floor plan are in the host API. Totals are a staff record, not a fiscal receipt. See [docs/STAFF_GUIDE.md](docs/STAFF_GUIDE.md) and [docs/FISCALIZATION.md](docs/FISCALIZATION.md).
+Staff sign in at `/staff` by choosing a name and a PIN. Guests order from the menu, join a table, and buy song tokens. An admin can set a price to move a queued song up one place, and the charge lands on that guest's or table's tab. Open `/tv` on a bar television for now playing, the queue, the join code, and rotating specials. Totals are a staff record, not a fiscal receipt. See [docs/STAFF_GUIDE.md](docs/STAFF_GUIDE.md) and [docs/FISCALIZATION.md](docs/FISCALIZATION.md).
 
 To install it so the PC does not need a developer checkout, build the Windows installer. That step needs Windows and was not done in this checkout. See [docs/INSTALL_WINDOWS.md](docs/INSTALL_WINDOWS.md). Fixes for Wi-Fi and firewall problems are in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). Checks that need the real PC, a phone, or a speaker are listed in [docs/MANUAL_TESTS.md](docs/MANUAL_TESTS.md). The HTTP API is outlined in [docs/API.md](docs/API.md).
 
@@ -28,7 +28,7 @@ pnpm install
 pnpm dev
 ```
 
-The host listens on port 8787. The web app runs on port 5173 and proxies `/api` and `/ws` to the host.
+The host listens on port 8787. The web app runs on port 5173 and proxies `/api` and `/ws` to the host. While developing, the QR code points at port 5173 until `apps/web/dist` exists; after `pnpm build` the host serves that UI itself.
 
 TypeScript is 6.0.3. npm's newest compiler is 7.0.2, and typescript-eslint 8.74 rejects 7.x (`>=4.8.4 <6.1.0`).
 

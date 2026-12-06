@@ -6,7 +6,7 @@ Run these on the Windows 11 PC, with the phone and the speaker you actually use.
 
 ## Installer
 
-- [ ] On a clean Windows 11 VM, run `HrvatkoJukebox-Setup-0.1.0.exe`.
+- [ ] On a clean Windows 11 VM, run `HrvatkoJukebox-Setup-0.3.0.exe`.
 - [ ] The tray icon appears. Open admin and Show QR code work. Quit stops the process.
 - [ ] A phone on the same Private Wi-Fi opens the join page with no extra firewall click.
 - [ ] Uninstall removes the two firewall rules and leaves `%APPDATA%\HrvatkoJukebox` in place.
@@ -26,7 +26,9 @@ Run these on the Windows 11 PC, with the phone and the speaker you actually use.
 
 - [ ] Scan the QR with a phone camera. The join page opens.
 - [ ] With a limit of 1, the guest can add again when their song starts, and not before.
-- [ ] Admin can remove, reorder, skip, and go to the previous song.
+- [ ] A new install is in Party mode, so a guest can add a song before anyone changes settings.
+- [ ] Admin can remove a song, move it up or down, and play it next from the queue list.
+- [ ] With a skip price set, a guest pays once per step and the charge shows on the tab and in the end-of-party report.
 - [ ] With autoplay set to shuffle library, a random track starts on an empty queue and disappears when someone adds a song.
 
 ## Uploads and listen here
@@ -41,6 +43,14 @@ Run these on the Windows 11 PC, with the phone and the speaker you actually use.
 - [ ] After a Radio Browser fetch, Croatian stations are listed. Play one (ICY title), send it to the bridge, then go back to the queue at the saved position.
 - [ ] Refetch keeps favourites. An offline station retries and shows a notice.
 - [ ] Weekly refetch, if enabled, does not run again on every restart inside the same week.
+
+## Bar, tokens, and the TV
+
+- [ ] A guest orders more than is in stock and checkout is blocked. Staff record a smaller delivered amount. The tab and the stock match what was delivered.
+- [ ] Before an upload, the guest searches the library and sees a warning when the song is already there, then can still keep a copy in their own folder.
+- [ ] Croatia is the default radio country. Choosing more than one country and refetching lists stations from each.
+- [ ] `/tv` on a 1080p or 4K screen shows now playing, the queue, the join QR code, and rotating specials without anyone touching it.
+- [ ] The end-of-party report lists who owes what. The page says it is not a fiscal receipt.
 
 ## HTTPS
 
