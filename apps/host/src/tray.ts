@@ -137,9 +137,13 @@ async function loadTray(): Promise<TrayConstructor | null> {
   try {
     const load = new Function('specifier', 'return import(specifier)') as (
       specifier: string,
-    ) => Promise<{ default?: TrayConstructor }>;
+    ) => Promise<{ default?: TrayConstructor | { default?: TrayConstructor } }>;
     const loaded = await load('systray2');
-    return loaded.default ?? null;
+    // systray2 is CommonJS with `exports.default = SysTray`, so from ESM the
+    // class is at `.default.default`. Accept either shape.
+    const first = loaded.default;
+    const ctor = typeof first === 'function' ? first : first?.default;
+    return typeof ctor === 'function' ? ctor : null;
   } catch {
     return null;
   }

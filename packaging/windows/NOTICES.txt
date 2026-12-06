@@ -28,3 +28,20 @@ systray2
   License: MIT
   Source: https://github.com/felixhao28/node-systray
   Used only on Windows for the tray menu. It is an optional dependency so a Linux install does not require it.
+
+better-sqlite3 (includes SQLite)
+  License: MIT (SQLite is public domain)
+  Source: https://github.com/WiseLibs/better-sqlite3
+  The N-API prebuild for win32-x64 that ships inside the npm package is used.
+
+sharp and libvips (@img/sharp-win32-x64)
+  License: sharp is Apache-2.0; the bundled libvips and its dependencies are LGPL-3.0-or-later and other open source licenses
+  Source: https://github.com/lovell/sharp and https://github.com/libvips/libvips
+  License texts: app\host\node_modules\@img\sharp-win32-x64\ (LICENSE and versions.json)
+
+node-notifier (includes SnoreToast and Notifu)
+  License: MIT (SnoreToast LGPL-3.0, Notifu BSD)
+  Source: https://github.com/mikaelbr/node-notifier
+
+Other JavaScript dependencies keep their license files in app\host\node_modules.
+Installer built with Inno Setup (https://jrsoftware.org/isinfo.php).

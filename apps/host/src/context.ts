@@ -35,6 +35,7 @@ import { StreamTokens } from './services/stream-token.js';
 import { TokenService } from './services/tokens.js';
 import { UploadService } from './services/uploads.js';
 import { SettingsService } from './services/settings.js';
+import { hostVersion } from './version.js';
 
 export interface BuildOptions {
   dataDir?: string;
@@ -80,14 +81,7 @@ export interface HostContext {
 }
 
 function readVersion(): string {
-  try {
-    const pkgPath = path.resolve(process.cwd(), 'package.json');
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
-    if (pkg.version) return pkg.version;
-  } catch {
-    /* fall through */
-  }
-  return '0.1.0';
+  return hostVersion();
 }
 
 export function createContext(options: BuildOptions = {}): HostContext {

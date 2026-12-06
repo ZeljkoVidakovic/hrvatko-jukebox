@@ -1,0 +1,24 @@
+{
+  "_comment": "Pinned third-party Windows binaries. Keep in sync with fetch-*.ps1 (package-win.mjs checks this). No SHA-256 is stored here: each download is verified against the publisher's checksum file.",
+  "node": {
+    "file": "node-v24.23.0-win-x64.zip",
+    "url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-win-x64.zip",
+    "checksums": "https://nodejs.org/dist/v24.23.0/SHASUMS256.txt",
+    "ps1": "fetch-node.ps1",
+    "ps1Pins": ["v24.23.0"]
+  },
+  "mpv": {
+    "file": "mpv-x86_64-20261205-git-fada47d158.7z",
+    "url": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-05-fada47d158/mpv-x86_64-20261205-git-fada47d158.7z",
+    "checksums": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-05-fada47d158/sha256.txt",
+    "ps1": "fetch-mpv.ps1",
+    "ps1Pins": ["2026-12-05-fada47d158", "mpv-x86_64-20261205-git-fada47d158.7z"]
+  },
+  "ffmpeg": {
+    "file": "ffmpeg-n8.1.4-3-gdda796fddf-win64-gpl-8.1.zip",
+    "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-05-12-43/ffmpeg-n8.1.4-3-gdda796fddf-win64-gpl-8.1.zip",
+    "checksums": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-05-12-43/checksums.sha256",
+    "ps1": "fetch-ffmpeg.ps1",
+    "ps1Pins": ["autobuild-2026-12-05-12-43", "ffmpeg-n8.1.4-3-gdda796fddf-win64-gpl-8.1.zip"]
+  }
+}

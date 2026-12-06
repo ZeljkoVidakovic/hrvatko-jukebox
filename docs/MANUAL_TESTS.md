@@ -12,7 +12,7 @@ Run these on the Windows 11 PC, with the phone and the speaker you actually use.
 - [ ] Uninstall removes the two firewall rules and leaves `%APPDATA%\HrvatkoJukebox` in place.
 - [ ] Start with Windows launches `start-hidden.vbs` at sign-in, with no console window.
 
-`pnpm package:win` on Linux only stages the app. It does not produce the Setup exe, and the fetch scripts were not run, so their checksum downloads were not verified.
+`pnpm package:win -- --iscc` on Linux (Wine) builds the Setup exe with checksum-verified Node, mpv, and ffmpeg. The installer still needs a manual run on a real Windows 11 PC.
 
 ## Playback and outputs
 

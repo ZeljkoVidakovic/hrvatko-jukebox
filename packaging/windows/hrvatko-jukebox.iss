@@ -1,49 +1,91 @@
-; Hrvatko Jukebox installer for Windows 11 x64.
-; On Windows: pnpm package:win, then compile this script with Inno Setup 6 (ISCC).
-; Output is HrvatkoJukebox-Setup-0.1.0.exe. This script was not compiled here.
-; User data stays in {%APPDATA}\HrvatkoJukebox and is not installed or deleted.
+; Hrvatko Jukebox installer for Windows 10/11 x64.
+; Build: pnpm package:win (stages the layout and fetches checksum-verified Node,
+; mpv and ffmpeg), then compile this script with Inno Setup 6 (ISCC). On Linux,
+; pnpm package:win -- --iscc runs ISCC under Wine.
+; package-win.mjs passes /DAppVersion=<root package.json version>.
+; User data stays in %APPDATA%\HrvatkoJukebox and is neither installed nor deleted.
 
 #define AppName "Hrvatko Jukebox"
-#define AppVersion "0.2.0"
+#ifndef AppVersion
+  #define AppVersion "0.2.0"
+#endif
 
 [Setup]
 AppId={{7F4C2A91-6E18-4D3B-9A55-2C8E1B70D4F6}
 AppName={#AppName}
 AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
 AppPublisher=Hrvatko Jukebox
+VersionInfoVersion={#AppVersion}
+VersionInfoProductName={#AppName}
 DefaultDirName={autopf}\HrvatkoJukebox
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=output
 OutputBaseFilename=HrvatkoJukebox-Setup-{#AppVersion}
-Compression=lzma2
+SetupIconFile=hrvatko-jukebox.ico
+Compression=lzma2/max
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.17763
+; Admin is needed for the Windows Firewall rule. The app itself runs as the
+; signed-in user and keeps its data in that user's %APPDATA%.
 PrivilegesRequired=admin
+CloseApplications=force
 WizardStyle=modern
 LicenseFile=NOTICES.txt
-UninstallDisplayIcon={app}\node\node.exe
+UninstallDisplayIcon={app}\hrvatko-jukebox.ico
+UninstallDisplayName={#AppName}
 
 [Tasks]
-Name: "startup"; Description: "Start with Windows"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: checkedonce
+Name: "startup"; Description: "Start Hrvatko Jukebox in the background when I sign in to Windows (tray icon)"; Flags: unchecked
+
+[InstallDelete]
+; Replace the app code on upgrade so files removed in a newer version do not linger.
+Type: filesandordirs; Name: "{app}\app"
 
 [Files]
 Source: "staging\HrvatkoJukebox\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "hrvatko-jukebox.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userstartup}\Hrvatko Jukebox"; Filename: "{app}\start-hidden.vbs"; WorkingDir: "{app}"; Tasks: startup
-Name: "{autodesktop}\Hrvatko Jukebox"; Filename: "{app}\open-jukebox.vbs"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{group}\Hrvatko Jukebox"; Filename: "{app}\open-jukebox.vbs"; WorkingDir: "{app}"
+Name: "{group}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-jukebox.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\hrvatko-jukebox.ico"; Comment: "Start the jukebox and open it in the browser"
+Name: "{group}\{#AppName} (console, for troubleshooting)"; Filename: "{app}\hrvatko-jukebox.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\hrvatko-jukebox.ico"
+Name: "{group}\Keep PC awake (party mode)"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\keep-awake.ps1"""; WorkingDir: "{app}"
 Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-jukebox.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\hrvatko-jukebox.ico"; Tasks: desktopicon
+; Same file name the tray's "Start with Windows" toggle uses, so both agree.
+Name: "{userstartup}\Hrvatko Jukebox"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\start-hidden.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\hrvatko-jukebox.ico"; Tasks: startup
 
 [Run]
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hrvatko Jukebox"" dir=in action=allow protocol=TCP localport=8787 profile=private"; StatusMsg: "Allowing TCP 8787 on private networks..."; Flags: runhidden waituntilterminated
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hrvatko Jukebox mDNS"" dir=in action=allow protocol=UDP localport=5353 profile=private"; StatusMsg: "Allowing mDNS on private networks..."; Flags: runhidden waituntilterminated
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\start-hidden.vbs"""; Description: "Start Hrvatko Jukebox"; Flags: nowait postinstall skipifsilent
-Filename: "{cmd}"; Parameters: "/c ping -n 4 127.0.0.1 >nul & start """" http://localhost:8787/setup"; Description: "Open setup in the browser"; Flags: nowait postinstall skipifsilent runhidden
+; One rule for the bundled node.exe on Private networks covers the web port
+; (including the 8788+ fallback) and mDNS. Old port rules from 0.1.x are removed first.
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hrvatko Jukebox"""; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hrvatko Jukebox mDNS"""; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hrvatko Jukebox"" dir=in action=allow program=""{app}\node\node.exe"" enable=yes profile=private"; StatusMsg: "Allowing Hrvatko Jukebox on private networks..."; Flags: runhidden waituntilterminated
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-jukebox.vbs"""; WorkingDir: "{app}"; Description: "Start Hrvatko Jukebox and open it in the browser"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hrvatko Jukebox"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveHrvatkoTcp"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-Process node -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{app}\node\node.exe' } | Stop-Process -Force"""; Flags: runhidden waituntilterminated; RunOnceId: "StopHrvatkoHost"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hrvatko Jukebox"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveHrvatkoRule"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hrvatko Jukebox mDNS"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveHrvatkoMdns"
+
+[UninstallDelete]
+Type: files; Name: "{userstartup}\Hrvatko Jukebox.lnk"
+
+[Code]
+// Stop a running host from this install folder before files are replaced.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+  NodeExe: String;
+begin
+  NodeExe := ExpandConstant('{app}\node\node.exe');
+  if FileExists(NodeExe) then
+    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -ExecutionPolicy Bypass -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq ''' + NodeExe + ''' } | Stop-Process -Force"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := '';
+end;

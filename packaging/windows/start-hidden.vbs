@@ -7,8 +7,8 @@ Set shell = CreateObject("Wscript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 root = fso.GetParentFolderName(WScript.ScriptFullName)
 shell.CurrentDirectory = root
-shell.Environment("PROCESS")("MPV_PATH") = root & "\bin\mpv.exe"
-shell.Environment("PROCESS")("FFMPEG_PATH") = root & "\bin\ffmpeg.exe"
+' The host finds bin\mpv.exe and bin\ffmpeg.exe next to the install itself
+' (config.ts), so no environment variables are set here.
 
 nodeExe = root & "\node\node.exe"
 mainJs = root & "\app\host\dist\main.js"

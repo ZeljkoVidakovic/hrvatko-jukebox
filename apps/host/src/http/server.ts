@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from '@fastify/cors';
@@ -132,11 +133,15 @@ export async function start(): Promise<void> {
   const preferred = explicit ? config.port : saved || config.port;
   let tray: TrayController | null = null;
   let shuttingDown = false;
+  // The Windows launcher (open-jukebox.vbs) reads this to open the right URL,
+  // since the port can fall back past 8787 and HTTPS can be switched on.
+  const urlFile = path.join(paths.dataDir, 'host-url.txt');
 
   const shutdown = async (code = 0): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
     tray?.stop();
+    fs.rmSync(urlFile, { force: true });
     try {
       await app.close();
     } catch (error) {
@@ -154,18 +159,28 @@ export async function start(): Promise<void> {
     net.setPort(port);
     const scheme = settings.get('https_enabled') ? 'https' : 'http';
     log.info(`Hrvatko Jukebox listening on ${scheme}://${config.host}:${port}`);
+    try {
+      fs.writeFileSync(urlFile, `${scheme}://localhost:${port}\n`);
+    } catch (error) {
+      log.warn('could not write host-url.txt', error);
+    }
     void app.ctx.radio.maybeWeeklyRefetch().catch((error) => {
       log.warn('weekly radio refetch failed', error);
     });
-    tray = await startTray({
-      disabled: config.disableTray,
-      origin: `${scheme}://localhost:${port}`,
-      dataDir: paths.dataDir,
-      log,
-      onQuit: () => {
-        void shutdown(0);
-      },
-    });
+    try {
+      tray = await startTray({
+        disabled: config.disableTray,
+        origin: `${scheme}://localhost:${port}`,
+        dataDir: paths.dataDir,
+        log,
+        onQuit: () => {
+          void shutdown(0);
+        },
+      });
+    } catch (error) {
+      // The tray is a convenience. A tray failure must not stop the jukebox.
+      log.warn(`Tray failed to start. Use ${scheme}://localhost:${port}/host`, error);
+    }
     process.on('SIGINT', () => {
       void shutdown(0);
     });
@@ -173,6 +188,7 @@ export async function start(): Promise<void> {
       void shutdown(0);
     });
   } catch (error) {
+    fs.rmSync(urlFile, { force: true });
     lock.release();
     throw error;
   }

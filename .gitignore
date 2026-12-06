@@ -19,3 +19,4 @@ apps/android/android/app/src/main/assets/capacitor.config.json
 .tools/
 packaging/windows/staging/
 packaging/windows/output/
+packaging/windows/.cache/

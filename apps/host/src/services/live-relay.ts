@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { PassThrough } from 'node:stream';
+import { ffmpegBinary } from '../config.js';
 import { createIcyParser } from '../radio-sources/parse.js';
 
 /** One upstream station, transcoded once, fanned out to every listener. */
@@ -51,7 +52,7 @@ export class LiveRelay {
 
   private async start(): Promise<void> {
     if (!this.sourceUrl || this.running) return;
-    const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+    const ffmpeg = ffmpegBinary();
     this.running = true;
     this.abort = new AbortController();
     const child = spawn(ffmpeg, ['-v', 'error', '-i', 'pipe:0', '-f', 'mp3', '-b:a', '192k', 'pipe:1'], {

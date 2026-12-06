@@ -40,4 +40,4 @@ Playback needs `mpv` on `PATH` or `MPV_PATH`. From the bridge and radio work onw
 
 ## Windows installer
 
-`pnpm package:win` builds the host and the web app and stages `packaging/windows/staging/HrvatkoJukebox`. On Windows it also downloads portable Node, mpv, and ffmpeg after checking each publisher's checksum file. On Linux it does **not** produce `HrvatkoJukebox-Setup-*.exe`. The Inno Setup script, firewall rules, tray, and troubleshooting are in [docs/INSTALL_WINDOWS.md](docs/INSTALL_WINDOWS.md). The installer was not compiled or run in this checkout.
+`pnpm package:win -- --iscc` builds the host and the web app, stages `packaging/windows/staging/HrvatkoJukebox` with portable Node, mpv, and ffmpeg (each checked against its publisher's checksum file), and compiles `packaging/windows/output/HrvatkoJukebox-Setup-<version>.exe` with Inno Setup 6. It runs on Windows, or on Linux with Wine. Details are in [docs/INSTALL_WINDOWS.md](docs/INSTALL_WINDOWS.md).

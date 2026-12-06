@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { ffmpegBinary } from '../../config.js';
 import type { HostContext } from '../../context.js';
 import { HttpError } from '../errors.js';
 
@@ -43,7 +44,7 @@ export function registerMediaRoutes(app: FastifyInstance, ctx: HostContext): voi
     const file = path.join(root.path, ...track.rel_path.split('/'));
     if (!fs.existsSync(file)) throw new HttpError(404, 'NOT_FOUND', 'File is missing');
     if (query.transcode === '1') {
-      const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+      const ffmpeg = ffmpegBinary();
       try {
         execFileSync(ffmpeg, ['-version'], { stdio: 'ignore' });
       } catch {
