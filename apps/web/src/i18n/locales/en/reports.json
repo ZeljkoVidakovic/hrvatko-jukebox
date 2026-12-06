@@ -1,5 +1,7 @@
 {
   "owed": "Owed",
   "charges": "Charges",
-  "payments": "Payments"
+  "payments": "Payments",
+  "skips": "Queue skips",
+  "tables": "Tables"
 }

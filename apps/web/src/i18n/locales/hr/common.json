@@ -3,5 +3,8 @@
   "notFiscal": "Not a fiscal receipt — Ovo nije fiskalni račun",
   "back": "Natrag",
   "light": "Svijetlo",
-  "dark": "Tamno"
+  "dark": "Tamno",
+  "save": "Spremi",
+  "copy": "Kopiraj vezu",
+  "copied": "Kopirano"
 }
