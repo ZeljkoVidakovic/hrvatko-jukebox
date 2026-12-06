@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- The host is http:// on a private LAN. Domain rules cannot list every address. -->
+    <!-- capacitor:cleartext orig=true -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

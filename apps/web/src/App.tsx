@@ -1,0 +1,831 @@
+import type { HelloResponse } from '@hrvatko-jukebox/shared';
+import { parseJoinUrl } from '@hrvatko-jukebox/shared';
+import { useEffect, useState } from 'react';
+import { absoluteUrl, adminToken, api, apiBase, userToken, type LibraryRoot, type Track } from './api';
+import { BrowserBridge } from './bridge/client';
+import { forgetHost, isNativeApp, rememberHost, savedHosts } from './native';
+import { NowPlaying } from './components/NowPlaying';
+import { RadioPanel } from './radio/RadioPanel';
+import { VirtualList } from './components/VirtualList';
+import { LanguageToggle, useI18n } from './i18n';
+import { useJukebox } from './state/store';
+
+type Tab = 'library' | 'folders' | 'upload' | 'radio' | 'admin';
+
+export function App() {
+  const [tab, setTab] = useState<Tab>('library');
+  const [hello, setHello] = useState<HelloResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [joined, setJoined] = useState(() => Boolean(userToken()));
+  const connect = useJukebox((state) => state.connect);
+  const isAdmin = useJukebox((state) => state.isAdmin);
+  const radioMode = useJukebox((state) => state.radioMode);
+  const radioName = useJukebox((state) => state.radioName);
+  const radioIcy = useJukebox((state) => state.radioIcy);
+  const { t } = useI18n();
+
+  useEffect(() => {
+    api<HelloResponse>('/api/hello')
+      .then(setHello)
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : t('hostUnreachable')));
+  }, []);
+
+  useEffect(() => {
+    if (joined && !hello?.setupRequired) connect();
+  }, [connect, joined, hello]);
+
+  if (isNativeApp() && !apiBase()) {
+    return <Welcome onReady={() => window.location.reload()} />;
+  }
+  if (!hello) {
+    return <p className="p-6 text-amber-100">{error ?? t('connecting')}</p>;
+  }
+  if (hello.setupRequired) {
+    return <Setup onDone={() => setHello({ ...hello, setupRequired: false })} />;
+  }
+  if (!joined) {
+    return <Join onDone={() => setJoined(true)} />;
+  }
+
+  return (
+    <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 py-6">
+      <header className="mb-5 flex items-end justify-between gap-4">
+        <div>
+          <p className="text-xs tracking-[0.28em] text-amber-200/70 uppercase">{t('lanJukebox')}</p>
+          <h1 className="text-3xl font-semibold text-amber-100">Hrvatko Jukebox</h1>
+        </div>
+        <div className="flex flex-col items-end gap-2">
+          <LanguageToggle />
+          <p className="text-right text-xs text-amber-50/70">
+            {error ? error : hello ? `${hello.name} · ${hello.version}` : t('connecting')}
+            {isNativeApp() ? (
+              <>
+                <br />
+                <button type="button" className="underline" onClick={() => { forgetHost(); window.location.reload(); }}>
+                  {t('forgetHost')}
+                </button>
+              </>
+            ) : null}
+          </p>
+        </div>
+      </header>
+      <nav className="mb-4 flex gap-2">
+        {(['library', 'folders', 'upload', ...(isAdmin || adminToken() ? (['radio', 'admin'] as const) : [])] as Tab[]).map((item) => (
+          <button
+            key={item}
+            type="button"
+            className={`rounded-full px-4 py-2 text-sm ${tab === item ? 'bg-amber-500 text-stone-950' : 'bg-amber-950/50 text-amber-100'}`}
+            onClick={() => setTab(item)}
+          >
+            {t(item)}
+          </button>
+        ))}
+      </nav>
+      {tab === 'library' ? <LibrarySearch /> : null}
+      {tab === 'folders' ? <Folders /> : null}
+      {tab === 'upload' ? <Uploads /> : null}
+      {radioMode === 'radio' ? (
+        <p className="mb-4 rounded-xl bg-amber-950/60 px-3 py-2 text-sm text-amber-100">
+          {t('radioLine', { name: radioName || t('radio'), title: radioIcy || t('radioWaiting') })}
+          <span className="mt-1 block text-amber-100/70">{t('radioHold')}</span>
+        </p>
+      ) : null}
+      {tab === 'radio' ? <RadioPanel /> : null}
+      {tab === 'admin' ? (
+        <>
+          <PartySettings />
+          <OutputPanel />
+          <AdminLibrary />
+        </>
+      ) : null}
+      <AdminLogin />
+      <NowPlaying />
+    </div>
+  );
+}
+
+function LibrarySearch() {
+  const { t } = useI18n();
+  const [q, setQ] = useState('');
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [note, setNote] = useState('');
+
+  async function search(next = q) {
+    const data = await api<{ tracks: Track[]; total: number }>(
+      `/api/library/search?q=${encodeURIComponent(next)}&limit=100`,
+    );
+    setTracks(data.tracks);
+    setNote(t('tracks', { n: data.total }));
+  }
+
+  useEffect(() => {
+    void search('').catch((err: unknown) => setNote(err instanceof Error ? err.message : t('searchFailed')));
+  }, []);
+
+  return (
+    <section className="flex flex-col gap-3">
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void search().catch((err: unknown) => setNote(err instanceof Error ? err.message : t('searchFailed')));
+        }}
+      >
+        <input
+          value={q}
+          onChange={(event) => setQ(event.target.value)}
+          placeholder={t('searchPlaceholder')}
+          className="flex-1 rounded-xl border border-amber-200/20 bg-stone-950 px-3 py-3 text-amber-50 outline-none"
+        />
+        <button type="submit" className="rounded-xl bg-amber-500 px-4 font-medium text-stone-950">
+          {t('search')}
+        </button>
+      </form>
+      <QuotaLine />
+      <p className="text-xs text-amber-200/70">{note}</p>
+      <VirtualList
+        items={tracks}
+        rowHeight={64}
+        height={480}
+        keyOf={(track) => track.id}
+        render={(track) => (
+          <div className="flex h-full items-center gap-3">
+            <Art hash={track.artHash} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium">{track.title}</p>
+              <p className="truncate text-sm text-amber-100/70">
+                {track.artist || t('unknownArtist')}
+                {track.album ? ` · ${track.album}` : ''}
+              </p>
+            </div>
+            <AddButton trackId={track.id} />
+          </div>
+        )}
+      />
+    </section>
+  );
+}
+
+function Uploads() {
+  const { t } = useI18n();
+  const [note, setNote] = useState('');
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-lg">{t('upload')}</h2>
+      <p className="text-sm text-amber-100/70">{t('uploadHint')}</p>
+      <input
+        type="file"
+        accept="audio/*"
+        multiple
+        onChange={(event) => {
+          const files = [...(event.target.files ?? [])];
+          void (async () => {
+            for (const file of files) {
+              const body = new FormData();
+              body.append('file', file);
+              const headers = new Headers();
+              const token = localStorage.getItem('hj.userToken');
+              if (token) headers.set('authorization', `Bearer ${token}`);
+              const res = await fetch(absoluteUrl('/api/uploads'), { method: 'POST', body, headers });
+              if (!res.ok) {
+                setNote(t('notAccepted', { name: file.name }));
+                return;
+              }
+              const saved = (await res.json()) as { trackId: number };
+              await api('/api/queue', { method: 'POST', body: JSON.stringify({ trackId: saved.trackId }) }).catch(() => {
+                setNote(t('queueLater', { name: file.name }));
+              });
+            }
+            setNote(files.length ? t('uploaded') : '');
+          })();
+        }}
+      />
+      <p className="text-sm text-amber-100/70">{note}</p>
+    </section>
+  );
+}
+
+function QuotaLine() {
+  const { t } = useI18n();
+  const quota = useJukebox((state) => state.quota);
+  if (!quota || quota.limit == null) return null;
+  return (
+    <p className="text-sm text-amber-100">
+      {t('yourSongs', { used: quota.used, limit: quota.limit })}
+      {quota.remaining === 0 ? t('waitingSlot') : ''}
+    </p>
+  );
+}
+
+function AddButton({ trackId }: { trackId: number }) {
+  const { t } = useI18n();
+  const add = useJukebox((state) => state.add);
+  const remaining = useJukebox((state) => state.quota?.remaining);
+  const [note, setNote] = useState('');
+  const blocked = remaining === 0;
+  return (
+    <button
+      type="button"
+      disabled={blocked}
+      className="rounded-full bg-amber-500/90 px-3 py-1 text-sm font-medium text-stone-950 disabled:opacity-40"
+      onClick={() =>
+        void add(trackId)
+          .then(() => setNote(t('added')))
+          .catch((err: unknown) => setNote(err instanceof Error ? err.message : t('couldNotAdd')))
+      }
+    >
+      {note || t('add')}
+    </button>
+  );
+}
+
+function Art({ hash }: { hash: string | null }) {
+  if (!hash) return <div className="h-10 w-10 shrink-0 rounded bg-amber-950" />;
+  return <img alt="" src={absoluteUrl(`/api/art/${hash}`)} className="h-10 w-10 shrink-0 rounded object-cover" />;
+}
+
+function Folders() {
+  const { t } = useI18n();
+  const [roots, setRoots] = useState<LibraryRoot[]>([]);
+  const [rootId, setRootId] = useState<number | null>(null);
+  const [dir, setDir] = useState('');
+  const [subfolders, setSubfolders] = useState<{ name: string; trackCount: number }[]>([]);
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<{ roots: LibraryRoot[] }>('/api/library/roots')
+      .then((data) => {
+        setRoots(data.roots);
+        if (data.roots[0]) setRootId(data.roots[0].id);
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Failed'));
+  }, []);
+
+  useEffect(() => {
+    if (rootId == null) return;
+    api<{ subfolders: { name: string; trackCount: number }[]; tracks: Track[] }>(
+      `/api/library/folders?rootId=${rootId}&dir=${encodeURIComponent(dir)}`,
+    )
+      .then((data) => {
+        setSubfolders(data.subfolders);
+        setTracks(data.tracks);
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Failed'));
+  }, [rootId, dir]);
+
+  const crumbs = dir ? dir.split('/') : [];
+
+  return (
+    <section className="flex flex-col gap-3">
+      {error ? <p className="text-red-200">{error}</p> : null}
+      <div className="flex flex-wrap gap-2 text-sm">
+        {roots.map((root) => (
+          <button
+            key={root.id}
+            type="button"
+            className={`rounded-full px-3 py-1 ${rootId === root.id ? 'bg-amber-500 text-stone-950' : 'bg-stone-900'}`}
+            onClick={() => {
+              setRootId(root.id);
+              setDir('');
+            }}
+          >
+            {root.label || root.path}
+          </button>
+        ))}
+      </div>
+      <p className="text-sm text-amber-100/80">
+        <button type="button" className="underline" onClick={() => setDir('')}>
+          {t('root')}
+        </button>
+        {crumbs.map((crumb, index) => {
+          const next = crumbs.slice(0, index + 1).join('/');
+          return (
+            <span key={next}>
+              {' / '}
+              <button type="button" className="underline" onClick={() => setDir(next)}>
+                {crumb}
+              </button>
+            </span>
+          );
+        })}
+      </p>
+      <ul className="flex flex-col gap-2">
+        {subfolders.map((folder) => (
+          <li key={folder.name}>
+            <button
+              type="button"
+              className="w-full rounded-xl bg-stone-900 px-3 py-3 text-left"
+              onClick={() => setDir(dir ? `${dir}/${folder.name}` : folder.name)}
+            >
+              {folder.name}{' '}
+              <span className="text-amber-200/60">
+                {t('tracks', { n: folder.trackCount })}
+              </span>
+            </button>
+          </li>
+        ))}
+        {tracks.map((track) => (
+          <li key={track.id} className="rounded-xl border border-amber-200/10 px-3 py-2">
+            <p>{track.title}</p>
+            <p className="text-sm text-amber-100/60">{track.artist}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function PartySettings() {
+  const { t } = useI18n();
+  const [limit, setLimit] = useState('1');
+  const [mode, setMode] = useState<'personal' | 'party'>('party');
+  const [note, setNote] = useState('');
+  return (
+    <section className="mb-6 flex flex-col gap-2 rounded-2xl border border-amber-200/15 p-3">
+      <h2 className="text-lg">{t('party')}</h2>
+      <div className="flex flex-wrap gap-2">
+        <select className="rounded-lg bg-stone-900 px-2 py-2" value={mode} onChange={(event) => setMode(event.target.value as 'personal' | 'party')}>
+          <option value="party">{t('party')}</option>
+          <option value="personal">{t('personal')}</option>
+        </select>
+        <input className="w-24 rounded-lg bg-stone-900 px-2 py-2" value={limit} onChange={(event) => setLimit(event.target.value)} />
+        <button
+          type="button"
+          className="rounded-lg bg-amber-500 px-3 py-2 text-stone-950"
+          onClick={() =>
+            void api('/api/admin/settings', {
+              method: 'PATCH',
+              body: JSON.stringify({
+                partyMode: mode,
+                perUserLimit: limit.trim() === '' ? null : Number(limit),
+                queueMode: 'fair',
+              }),
+            })
+              .then(() => setNote(t('saved')))
+              .catch((err: unknown) => setNote(err instanceof Error ? err.message : t('couldNotSave')))
+          }
+        >
+          {t('save')}
+        </button>
+      </div>
+      <p className="text-sm text-amber-100/70">{note || t('partyHint')}</p>
+    </section>
+  );
+}
+
+async function speakHere(setNote: (note: string) => void): Promise<void> {
+  const bridge = new BrowserBridge();
+  try {
+    await bridge.start('This browser');
+    setNote('This browser is the speaker. Keep the screen on.');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Could not claim the speaker';
+    if (message.startsWith('Move output') && window.confirm(`${message} Move it to this browser?`)) {
+      await bridge.start('This browser', true);
+      setNote('This browser is the speaker. Keep the screen on.');
+      return;
+    }
+    setNote(message);
+  }
+}
+
+function OutputPanel() {
+  const [devices, setDevices] = useState<{ name: string; description: string; handsFree: boolean }[]>([]);
+  const [current, setCurrent] = useState('');
+  const [note, setNote] = useState('');
+
+  async function load() {
+    const data = await api<{ current: { name: string } | null; devices: { name: string; description: string; handsFree: boolean }[] }>(
+      '/api/outputs',
+    );
+    setDevices(data.devices);
+    setCurrent(data.current?.name ?? '');
+  }
+
+  useEffect(() => {
+    void load().catch((err: unknown) => setNote(err instanceof Error ? err.message : 'No outputs'));
+  }, []);
+
+  return (
+    <section className="mb-6 flex flex-col gap-2 rounded-2xl border border-amber-200/15 p-3">
+      <h2 className="text-lg">Output</h2>
+      <p className="text-sm text-amber-100/70">
+        JBL 720 on a cable: pick the Realtek speakers or headphones jack. Over Bluetooth: pair it in Windows Settings, then pick the Stereo entry. Hands-Free is phone quality.
+      </p>
+      {devices.map((device) => (
+        <button
+          key={device.name}
+          type="button"
+          className={`rounded-lg px-3 py-2 text-left text-sm ${current === device.name ? 'bg-amber-500 text-stone-950' : 'bg-stone-900'}`}
+          onClick={() =>
+            void api('/api/admin/outputs', { method: 'PUT', body: JSON.stringify({ name: device.name }) })
+              .then(() => load())
+              .catch((err: unknown) => setNote(err instanceof Error ? err.message : 'Could not switch'))
+          }
+        >
+          {device.description}
+          {device.handsFree ? ' · hands-free' : ''}
+        </button>
+      ))}
+      <button
+        type="button"
+        className="self-start rounded-lg bg-stone-800 px-3 py-2 text-sm"
+        onClick={() => void api('/api/admin/outputs/test', { method: 'POST', body: '{}' }).then(() => setNote('Test tone sent'))}
+      >
+        Play test sound
+      </button>
+      <button
+        type="button"
+        className="self-start rounded-lg bg-stone-800 px-3 py-2 text-sm"
+        onClick={() => void speakHere(setNote)}
+      >
+        Use this device as speaker
+      </button>
+      <button
+        type="button"
+        className="self-start rounded-lg bg-stone-800 px-3 py-2 text-sm"
+        onClick={() =>
+          void api('/api/admin/bridge/release', { method: 'POST', body: '{}' }).then(() =>
+            setNote('This device stopped being the speaker'),
+          )
+        }
+      >
+        Stop being speaker
+      </button>
+      <p className="text-sm text-amber-100/70">
+        A browser tab is best effort. Keep this screen on. The Android app keeps playing with the screen off.
+      </p>
+      <p className="text-sm text-amber-100/70">{note}</p>
+    </section>
+  );
+}
+
+function AdminLibrary() {
+  const [roots, setRoots] = useState<LibraryRoot[]>([]);
+  const [browsePath, setBrowsePath] = useState<string | undefined>(undefined);
+  const [dirs, setDirs] = useState<{ name: string; path: string }[]>([]);
+  const [current, setCurrent] = useState('');
+  const [parent, setParent] = useState<string | null>(null);
+  const [progress, setProgress] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  async function refresh() {
+    const data = await api<{ roots: LibraryRoot[] }>('/api/admin/library/roots');
+    setRoots(data.roots);
+  }
+
+  async function loadBrowse(next?: string) {
+    const query = next ? `?path=${encodeURIComponent(next)}` : '';
+    const data = await api<{ path: string; parent: string | null; dirs: { name: string; path: string }[] }>(
+      `/api/admin/fs/browse${query}`,
+    );
+    setCurrent(data.path);
+    setParent(data.parent);
+    setDirs(data.dirs);
+    setBrowsePath(data.path);
+  }
+
+  useEffect(() => {
+    void refresh().catch((err: unknown) => setError(err instanceof Error ? err.message : 'Failed'));
+    void loadBrowse().catch(() => undefined);
+  }, []);
+
+  async function addCurrent() {
+    if (!browsePath) return;
+    await api('/api/admin/library/roots', {
+      method: 'POST',
+      body: JSON.stringify({ path: browsePath }),
+    });
+    await refresh();
+    setProgress('Folder added. Scanning…');
+    await poll();
+  }
+
+  async function rescan() {
+    await api('/api/admin/library/rescan', { method: 'POST', body: '{}' });
+    setProgress('Scanning…');
+    await poll();
+  }
+
+  async function poll() {
+    for (let i = 0; i < 60; i += 1) {
+      const scan = await api<{ running: boolean; scanned: number; added: number; error: string | null }>(
+        '/api/admin/library/scan',
+      );
+      setProgress(
+        scan.error
+          ? scan.error
+          : scan.running
+            ? `Scanning… ${scan.scanned} files`
+            : `Scan finished. ${scan.added} new, ${scan.scanned} seen.`,
+      );
+      if (!scan.running) return;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-4">
+      {error ? <p className="text-red-200">{error}</p> : null}
+      <p className="text-sm text-amber-100/80">
+        Choose a music folder on this computer. The browser cannot see real paths, so this list comes from the host.
+      </p>
+      <div className="rounded-xl border border-amber-200/15 p-3">
+        <p className="mb-2 truncate text-sm text-amber-200/80">{current || 'This computer'}</p>
+        <div className="mb-2 flex gap-2">
+          {parent ? (
+            <button type="button" className="rounded-lg bg-stone-800 px-3 py-1 text-sm" onClick={() => void loadBrowse(parent)}>
+              Up
+            </button>
+          ) : null}
+          <button type="button" className="rounded-lg bg-amber-500 px-3 py-1 text-sm text-stone-950" onClick={() => void addCurrent()}>
+            Add this folder
+          </button>
+        </div>
+        <ul className="max-h-56 overflow-auto">
+          {dirs.map((dir) => (
+            <li key={dir.path}>
+              <button type="button" className="w-full py-1 text-left text-sm hover:text-amber-300" onClick={() => void loadBrowse(dir.path)}>
+                {dir.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <button type="button" className="self-start rounded-xl bg-stone-800 px-4 py-2" onClick={() => void rescan()}>
+        Rescan all
+      </button>
+      <p className="text-sm text-amber-100/70">{progress}</p>
+      <ul className="flex flex-col gap-2">
+        {roots.map((root) => (
+          <li key={root.id} className="flex items-center justify-between gap-3 rounded-xl bg-stone-900 px-3 py-2 text-sm">
+            <span className="min-w-0 truncate">
+              {root.label} <span className="text-amber-200/50">{root.path}</span>
+            </span>
+            <button
+              type="button"
+              className="text-red-200"
+              onClick={() =>
+                void api(`/api/admin/library/roots/${root.id}`, { method: 'DELETE' }).then(() => refresh())
+              }
+            >
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Welcome({ onReady }: { onReady: () => void }) {
+  const { t } = useI18n();
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const hosts = savedHosts();
+
+  async function useTarget(raw: string) {
+    const target = parseJoinUrl(raw);
+    if (!target) {
+      setError(t('notJoinLink'));
+      return;
+    }
+    const hello = await fetch(`${target.apiBase}/api/hello`);
+    if (!hello.ok) {
+      setError(t('couldNotReach'));
+      return;
+    }
+    const body = (await hello.json()) as HelloResponse;
+    if (body.hostId !== target.hostId) {
+      setError(t('wrongJukebox'));
+      return;
+    }
+    rememberHost({ hostId: body.hostId, apiBase: target.apiBase, name: body.name, joinToken: target.joinToken });
+    sessionStorage.setItem('hj.joinToken', target.joinToken);
+    onReady();
+  }
+
+  return (
+    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
+      <LanguageToggle />
+      <h1 className="text-3xl font-semibold text-amber-100">Hrvatko Jukebox</h1>
+      <button
+        type="button"
+        className="rounded-xl bg-amber-500 px-4 py-3 font-medium text-stone-950"
+        onClick={() => {
+          void import('@capacitor-mlkit/barcode-scanning')
+            .then(({ BarcodeScanner }) => BarcodeScanner.scan())
+            .then((result) => {
+              const code = result.barcodes[0];
+              const value = code?.rawValue || code?.displayValue;
+              if (!value) {
+                setError(t('noCode'));
+                return;
+              }
+              return useTarget(value);
+            })
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : t('cameraUnavailable')));
+        }}
+      >
+        {t('scanQr')}
+      </button>
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void useTarget(url).catch((err: unknown) => setError(err instanceof Error ? err.message : t('couldNotConnect')));
+        }}
+      >
+        <input
+          className="rounded-xl bg-stone-900 px-3 py-3"
+          placeholder="http://192.168.1.20:8787/join?t=…&h=…"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+        />
+        <button type="submit" className="rounded-xl bg-stone-800 px-4 py-3">
+          {t('useLink')}
+        </button>
+      </form>
+      {hosts.length > 0 ? (
+        <ul className="flex flex-col gap-2 text-sm">
+          {hosts.map((host) => (
+            <li key={host.hostId}>
+              <button type="button" className="underline" onClick={() => void useTarget(`${host.apiBase}/join?t=${host.joinToken}&h=${host.hostId}`)}>
+                {host.name} · {host.apiBase}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {error ? <p className="text-sm text-red-200">{error}</p> : null}
+    </main>
+  );
+}
+
+function Setup({ onDone }: { onDone: () => void }) {
+  const { t } = useI18n();
+  const [password, setPassword] = useState('');
+  const [musicPath, setMusicPath] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
+      <LanguageToggle />
+      <h1 className="text-3xl font-semibold text-amber-100">{t('setupTitle')}</h1>
+      <p className="text-sm text-amber-100/70">{t('setupHint')}</p>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void api<{ joinToken: string }>('/api/setup', {
+            method: 'POST',
+            body: JSON.stringify({ password, musicPath: musicPath || undefined }),
+          })
+            .then((result) => {
+              sessionStorage.setItem('hj.joinToken', result.joinToken);
+              onDone();
+            })
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : t('setupFailed')));
+        }}
+      >
+        <input
+          type="password"
+          required
+          minLength={8}
+          autoComplete="new-password"
+          placeholder={t('adminPassword')}
+          className="rounded-xl bg-stone-900 px-3 py-3"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        <input
+          placeholder={t('musicFolder')}
+          className="rounded-xl bg-stone-900 px-3 py-3"
+          value={musicPath}
+          onChange={(event) => setMusicPath(event.target.value)}
+        />
+        {error ? <p className="text-sm text-red-200">{error}</p> : null}
+        <button type="submit" className="rounded-xl bg-amber-500 px-4 py-3 font-medium text-stone-950">
+          {t('createAdmin')}
+        </button>
+      </form>
+    </main>
+  );
+}
+
+function Join({ onDone }: { onDone: () => void }) {
+  const { t } = useI18n();
+  const params = new URLSearchParams(location.search);
+  const [joinToken, setJoinToken] = useState(params.get('t') || sessionStorage.getItem('hj.joinToken') || '');
+  const [nickname, setNickname] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  if (pending) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
+        <h1 className="text-3xl font-semibold text-amber-100">{t('jukebox.pendingTitle')}</h1>
+        <p>{t('jukebox.pendingBody')}</p>
+        <p className="text-sm text-amber-100/70">{t('errors.notApproved')}</p>
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
+      <LanguageToggle />
+      <h1 className="text-3xl font-semibold text-amber-100">{t('joinTitle')}</h1>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void api<{ userToken: string; user: { nickname: string }; status?: string }>('/api/join', {
+            method: 'POST',
+            body: JSON.stringify({ joinToken, nickname }),
+          })
+            .then((result) => {
+              localStorage.setItem('hj.userToken', result.userToken);
+              localStorage.setItem('hj.nickname', result.user.nickname);
+              if (result.status === 'pending') {
+                setPending(true);
+                return;
+              }
+              onDone();
+            })
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : t('couldNotJoin')));
+        }}
+      >
+        <input
+          required
+          placeholder={t('joinCode')}
+          className="rounded-xl bg-stone-900 px-3 py-3"
+          value={joinToken}
+          onChange={(event) => setJoinToken(event.target.value)}
+        />
+        <input
+          required
+          maxLength={24}
+          placeholder={t('yourName')}
+          className="rounded-xl bg-stone-900 px-3 py-3"
+          value={nickname}
+          onChange={(event) => setNickname(event.target.value)}
+        />
+        {error ? <p className="text-sm text-red-200">{error}</p> : null}
+        <p className="text-sm text-amber-100/70">{t('common.privacy')}</p>
+        <button type="submit" className="rounded-xl bg-amber-500 px-4 py-3 font-medium text-stone-950">
+          {t('join')}
+        </button>
+      </form>
+    </main>
+  );
+}
+
+function AdminLogin() {
+  const { t } = useI18n();
+  const isAdmin = useJukebox((state) => state.isAdmin);
+  const reconnect = useJukebox((state) => state.reconnect);
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  if (isAdmin) return null;
+  return (
+    <div className="mt-4">
+      {open ? (
+        <form
+          className="flex flex-wrap gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void api<{ adminToken: string }>('/api/admin/login', {
+              method: 'POST',
+              body: JSON.stringify({ password }),
+            })
+              .then((result) => {
+                localStorage.setItem('hj.adminToken', result.adminToken);
+                setOpen(false);
+                reconnect();
+              })
+              .catch((err: unknown) => setError(err instanceof Error ? err.message : t('loginFailed')));
+          }}
+        >
+          <input
+            type="password"
+            required
+            placeholder={t('adminPassword')}
+            className="rounded-xl bg-stone-900 px-3 py-2"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          <button type="submit" className="rounded-xl bg-amber-500 px-3 py-2 text-stone-950">
+            {t('signIn')}
+          </button>
+        </form>
+      ) : (
+        <button type="button" className="text-sm text-amber-200/70" onClick={() => setOpen(true)}>
+          {t('admin')}
+        </button>
+      )}
+      {error ? <p className="text-sm text-red-200">{error}</p> : null}
+    </div>
+  );
+}

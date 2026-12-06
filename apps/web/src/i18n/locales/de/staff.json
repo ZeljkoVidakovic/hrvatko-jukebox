@@ -1,0 +1,22 @@
+{
+  "title": "Personal",
+  "id": "Personal-Id",
+  "pin": "PIN",
+  "signIn": "Anmelden",
+  "signOut": "Abmelden",
+  "approvals": "Freigaben",
+  "members": "Gäste",
+  "events": "Abende",
+  "tokens": "Marken",
+  "menu": "Karte",
+  "orders": "Bestellungen",
+  "floor": "Plan",
+  "inbox": "Nachrichten",
+  "sponsors": "Sponsoren",
+  "reports": "Berichte",
+  "settings": "Einstellungen",
+  "approve": "Freigeben",
+  "deny": "Ablehnen",
+  "empty": "Nichts wartet",
+  "startEvent": "Abend starten"
+}

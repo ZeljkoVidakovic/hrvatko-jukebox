@@ -1,0 +1,22 @@
+{
+  "title": "Osoblje",
+  "id": "Id osoblja",
+  "pin": "PIN",
+  "signIn": "Prijava",
+  "signOut": "Odjava",
+  "approvals": "Odobrenja",
+  "members": "Gosti",
+  "events": "Događaji",
+  "tokens": "Žetoni",
+  "menu": "Jelovnik",
+  "orders": "Narudžbe",
+  "floor": "Tlocrt",
+  "inbox": "Poruke",
+  "sponsors": "Sponzori",
+  "reports": "Izvještaji",
+  "settings": "Postavke",
+  "approve": "Odobri",
+  "deny": "Odbij",
+  "empty": "Nema čekanja",
+  "startEvent": "Započni događaj"
+}

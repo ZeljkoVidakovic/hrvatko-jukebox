@@ -1,0 +1,54 @@
+import { joinBodySchema, nicknameBodySchema, setupBodySchema } from '@hrvatko-jukebox/shared';
+import type { FastifyInstance } from 'fastify';
+import type { HostContext } from '../../context.js';
+import { ensureOwner } from '../../services/staff.js';
+
+export function registerPublicRoutes(app: FastifyInstance, ctx: HostContext): void {
+  app.get('/api/time', { config: { auth: 'public' } }, async () => ({ now: Date.now() }));
+
+  app.post('/api/setup', { config: { auth: 'localhost' } }, async (request) => {
+    const body = setupBodySchema.parse(request.body);
+    const result = ctx.auth.setup(body.password);
+    ensureOwner(ctx.db, ctx.settings.raw('admin_password_hash'));
+    if (body.musicPath) {
+      const root = ctx.library.addRoot(body.musicPath);
+      void ctx.library.scanMany([root.id]);
+    }
+    return result;
+  });
+
+  app.post('/api/join', { config: { auth: 'public' } }, async (request, reply) => {
+    const body = joinBodySchema.parse(request.body);
+    const joined = ctx.auth.join(body.joinToken, body.nickname, request.ip, request.headers['user-agent']);
+    const status = ctx.membership.enroll(joined.user.id, joined.user.nickname);
+    return reply.code(201).send({
+      ...joined,
+      status,
+      settingsPublic: { partyMode: ctx.settings.get('party_mode'), joinLocked: ctx.settings.get('join_locked') },
+    });
+  });
+
+  app.get('/api/me', { config: { auth: 'user' } }, async (request) => {
+    const user = ctx.auth.userFromToken(bearer(request));
+    return {
+      user: user ? { id: user.id, nickname: user.nickname } : { id: request.userId, nickname: 'Host' },
+      isAdmin: request.isAdmin,
+      quota: ctx.queue.quota(user?.id ?? request.userId ?? ctx.queue.hostUserId),
+    };
+  });
+
+  app.post('/api/me/nickname', { config: { auth: 'user' } }, async (request) => {
+    const body = nicknameBodySchema.parse(request.body);
+    if (!request.userId) return { ok: false };
+    ctx.db
+      .prepare('UPDATE users SET nickname = ? WHERE id = ?')
+      .run(body.nickname.trim(), request.userId);
+    return { ok: true };
+  });
+}
+
+function bearer(request: { headers: { authorization?: string } }): string | undefined {
+  const header = request.headers.authorization;
+  if (!header?.startsWith('Bearer ')) return undefined;
+  return header.slice('Bearer '.length).trim();
+}

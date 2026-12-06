@@ -1,0 +1,54 @@
+{
+  "name": "@hrvatko-jukebox/host",
+  "version": "0.2.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "build": "tsc -p tsconfig.json && node ../../scripts/copy-migrations.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "reset-admin": "tsx src/reset-admin.ts",
+    "fixtures": "tsx ../../scripts/gen-fixtures.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "11.4.3",
+    "@fastify/helmet": "13.2.1",
+    "@fastify/multipart": "10.1.9",
+    "@fastify/static": "11.0.0",
+    "@fastify/websocket": "11.3.8",
+    "@hrvatko-jukebox/shared": "workspace:*",
+    "archiver": "8.0.0",
+    "better-sqlite3": "13.2.0",
+    "bonjour-service": "1.4.4",
+    "chokidar": "6.0.0",
+    "csv-parse": "7.0.3",
+    "fastify": "5.12.8",
+    "music-metadata": "13.0.5",
+    "node-notifier": "12.1.0",
+    "pdfkit": "0.21.0",
+    "qrcode": "1.5.4",
+    "selfsigned": "5.5.0",
+    "sharp": "0.35.6",
+    "zod": "4.6.7"
+  },
+  "optionalDependencies": {
+    "systray2": "2.1.4"
+  },
+  "devDependencies": {
+    "@types/archiver": "8.0.0",
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "26.6.11",
+    "@types/node-notifier": "8.0.5",
+    "@types/pdfkit": "0.17.7",
+    "@types/qrcode": "1.5.6",
+    "@types/ws": "8.18.2",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2",
+    "ws": "8.23.1"
+  }
+}

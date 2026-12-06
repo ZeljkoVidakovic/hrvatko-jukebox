@@ -1,0 +1,22 @@
+{
+  "title": "Staff",
+  "id": "Staff id",
+  "pin": "PIN",
+  "signIn": "Sign in",
+  "signOut": "Sign out",
+  "approvals": "Approvals",
+  "members": "Members",
+  "events": "Events",
+  "tokens": "Tokens",
+  "menu": "Menu",
+  "orders": "Orders",
+  "floor": "Floor",
+  "inbox": "Inbox",
+  "sponsors": "Sponsors",
+  "reports": "Reports",
+  "settings": "Settings",
+  "approve": "Approve",
+  "deny": "Deny",
+  "empty": "Nothing waiting",
+  "startEvent": "Start event"
+}
