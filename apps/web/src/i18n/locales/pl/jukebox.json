@@ -1,4 +1,21 @@
 {
   "pendingTitle": "Czekasz na gospodarza",
-  "pendingBody": "Z jukeboxa skorzystasz, gdy obsługa Cię wpuści."
+  "pendingBody": "Z jukeboxa skorzystasz, gdy obsługa Cię wpuści.",
+  "clearQueue": "Wyczyść kolejkę",
+  "skip": "Wyżej",
+  "playNext": "Odtwórz następną",
+  "moveUp": "W górę",
+  "moveDown": "W dół",
+  "remove": "Usuń",
+  "users": "Goście",
+  "kick": "Wyrzuć",
+  "ban": "Zablokuj",
+  "unban": "Odblokuj",
+  "duplicateTitle": "Podobna piosenka jest już w bibliotece",
+  "duplicateBody": "To wygląda na piosenkę, która już tu jest. Nadal możesz dodać własną kopię.",
+  "checkDuplicates": "Sprawdź bibliotekę",
+  "uploads": "Wgrywanie gości",
+  "https": "HTTPS",
+  "autoplay": "Autoodtwarzanie przy pustej kolejce",
+  "partyMode": "Tryb"
 }

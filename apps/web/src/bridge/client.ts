@@ -1,4 +1,5 @@
 import { absoluteUrl, api } from '../api';
+import { isNativeApp, startScreenOffSpeaker } from '../native';
 
 /** Browser bridge. Best effort: keep the screen on. Android uses the native plugin. */
 export class BrowserBridge {
@@ -9,8 +10,11 @@ export class BrowserBridge {
   async start(deviceName: string, force = false): Promise<void> {
     const claimed = await api<{ bridgeToken: string }>('/api/admin/bridge/claim', {
       method: 'POST',
-      body: JSON.stringify({ deviceName, platform: 'browser', force }),
+      body: JSON.stringify({ deviceName, platform: isNativeApp() ? 'android-native' : 'browser', force }),
     });
+    if (isNativeApp()) {
+      await startScreenOffSpeaker(absoluteUrl('/'), claimed.bridgeToken, deviceName).catch(() => undefined);
+    }
     const base = absoluteUrl('/ws/bridge');
     const target = base.startsWith('http') ? new URL(base) : new URL('/ws/bridge', location.href);
     const proto = target.protocol === 'https:' ? 'wss' : 'ws';

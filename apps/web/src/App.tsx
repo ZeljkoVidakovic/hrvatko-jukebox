@@ -4,13 +4,15 @@ import { useEffect, useState } from 'react';
 import { absoluteUrl, adminToken, api, apiBase, userToken, type LibraryRoot, type Track } from './api';
 import { BrowserBridge } from './bridge/client';
 import { forgetHost, isNativeApp, rememberHost, savedHosts } from './native';
+import { Toaster } from 'sonner';
 import { NowPlaying } from './components/NowPlaying';
+import { Announcements, HelpPanel, MenuOrder, SponsorBar, TablePanel, TokenShop } from './guest/GuestPanels';
 import { RadioPanel } from './radio/RadioPanel';
 import { VirtualList } from './components/VirtualList';
 import { LanguageToggle, useI18n } from './i18n';
 import { useJukebox } from './state/store';
 
-type Tab = 'library' | 'folders' | 'upload' | 'radio' | 'admin';
+type Tab = 'library' | 'folders' | 'upload' | 'menu' | 'table' | 'tokens' | 'help' | 'radio' | 'admin';
 
 export function App() {
   const [tab, setTab] = useState<Tab>('library');
@@ -48,7 +50,8 @@ export function App() {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 py-6">
+    <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 py-6 pb-28">
+      <Toaster />
       <header className="mb-5 flex items-end justify-between gap-4">
         <div>
           <p className="text-xs tracking-[0.28em] text-amber-200/70 uppercase">{t('lanJukebox')}</p>
@@ -70,7 +73,7 @@ export function App() {
         </div>
       </header>
       <nav className="mb-4 flex gap-2">
-        {(['library', 'folders', 'upload', ...(isAdmin || adminToken() ? (['radio', 'admin'] as const) : [])] as Tab[]).map((item) => (
+        {(['library', 'menu', 'table', 'tokens', 'folders', 'upload', 'help', ...(isAdmin || adminToken() ? (['radio', 'admin'] as const) : [])] as Tab[]).map((item) => (
           <button
             key={item}
             type="button"
@@ -81,9 +84,14 @@ export function App() {
           </button>
         ))}
       </nav>
+      <Announcements />
       {tab === 'library' ? <LibrarySearch /> : null}
       {tab === 'folders' ? <Folders /> : null}
       {tab === 'upload' ? <Uploads /> : null}
+      {tab === 'menu' ? <MenuOrder /> : null}
+      {tab === 'table' ? <TablePanel /> : null}
+      {tab === 'tokens' ? <TokenShop /> : null}
+      {tab === 'help' ? <HelpPanel /> : null}
       {radioMode === 'radio' ? (
         <p className="mb-4 rounded-xl bg-amber-950/60 px-3 py-2 text-sm text-amber-100">
           {t('radioLine', { name: radioName || t('radio'), title: radioIcy || t('radioWaiting') })}
@@ -99,6 +107,7 @@ export function App() {
         </>
       ) : null}
       <AdminLogin />
+      <SponsorBar />
       <NowPlaying />
     </div>
   );
@@ -169,10 +178,29 @@ function LibrarySearch() {
 function Uploads() {
   const { t } = useI18n();
   const [note, setNote] = useState('');
+  const [query, setQuery] = useState('');
+  const [artist, setArtist] = useState('');
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-lg">{t('upload')}</h2>
       <p className="text-sm text-amber-100/70">{t('uploadHint')}</p>
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const params = new URLSearchParams();
+          if (query) params.set('title', query);
+          if (artist) params.set('artist', artist);
+          void api<{ likely: boolean; matches: { title: string; artist: string }[] }>(`/api/library/duplicates?${params.toString()}`).then((found) => {
+            if (found.likely) setNote(t('jukebox.duplicateBody'));
+            else setNote(found.matches.length ? t('jukebox.duplicateTitle') : t('jukebox.checkDuplicates'));
+          });
+        }}
+      >
+        <input className="min-h-12 rounded-xl bg-stone-900 px-3" placeholder={t('searchPlaceholder')} value={query} onChange={(event) => setQuery(event.target.value)} />
+        <input className="min-h-12 rounded-xl bg-stone-900 px-3" placeholder={t('unknownArtist')} value={artist} onChange={(event) => setArtist(event.target.value)} />
+        <button type="submit" className="min-h-12 rounded-xl bg-stone-800">{t('jukebox.checkDuplicates')}</button>
+      </form>
       <input
         type="file"
         accept="audio/*"
@@ -340,7 +368,25 @@ function PartySettings() {
   const { t } = useI18n();
   const [limit, setLimit] = useState('1');
   const [mode, setMode] = useState<'personal' | 'party'>('party');
+  const [uploads, setUploads] = useState(true);
+  const [https, setHttps] = useState(false);
+  const [autoplay, setAutoplay] = useState(false);
   const [note, setNote] = useState('');
+  useEffect(() => {
+    void api<{
+      partyMode: 'personal' | 'party';
+      perUserLimit: number | null;
+      allowGuestUploads: boolean;
+      httpsEnabled: boolean;
+      autoplayWhenEmpty: string;
+    }>('/api/admin/settings').then((settings) => {
+      setMode(settings.partyMode);
+      setLimit(settings.perUserLimit == null ? '' : String(settings.perUserLimit));
+      setUploads(settings.allowGuestUploads);
+      setHttps(settings.httpsEnabled);
+      setAutoplay(settings.autoplayWhenEmpty !== 'off');
+    }).catch(() => undefined);
+  }, []);
   return (
     <section className="mb-6 flex flex-col gap-2 rounded-2xl border border-amber-200/15 p-3">
       <h2 className="text-lg">{t('party')}</h2>
@@ -350,6 +396,15 @@ function PartySettings() {
           <option value="personal">{t('personal')}</option>
         </select>
         <input className="w-24 rounded-lg bg-stone-900 px-2 py-2" value={limit} onChange={(event) => setLimit(event.target.value)} />
+        <label className="flex min-h-12 items-center gap-2 text-sm">
+          <input type="checkbox" checked={uploads} onChange={(event) => setUploads(event.target.checked)} /> {t('jukebox.uploads')}
+        </label>
+        <label className="flex min-h-12 items-center gap-2 text-sm">
+          <input type="checkbox" checked={https} onChange={(event) => setHttps(event.target.checked)} /> {t('jukebox.https')}
+        </label>
+        <label className="flex min-h-12 items-center gap-2 text-sm">
+          <input type="checkbox" checked={autoplay} onChange={(event) => setAutoplay(event.target.checked)} /> {t('jukebox.autoplay')}
+        </label>
         <button
           type="button"
           className="rounded-lg bg-amber-500 px-3 py-2 text-stone-950"
@@ -360,6 +415,9 @@ function PartySettings() {
                 partyMode: mode,
                 perUserLimit: limit.trim() === '' ? null : Number(limit),
                 queueMode: 'fair',
+                allowGuestUploads: uploads,
+                httpsEnabled: https,
+                autoplayWhenEmpty: autoplay ? 'shuffle_library' : 'off',
               }),
             })
               .then(() => setNote(t('saved')))
@@ -667,6 +725,7 @@ function Setup({ onDone }: { onDone: () => void }) {
   const { t } = useI18n();
   const [password, setPassword] = useState('');
   const [musicPath, setMusicPath] = useState('');
+  const [partyMode, setPartyMode] = useState<'personal' | 'party'>('party');
   const [error, setError] = useState<string | null>(null);
 
   return (
@@ -680,7 +739,7 @@ function Setup({ onDone }: { onDone: () => void }) {
           event.preventDefault();
           void api<{ joinToken: string }>('/api/setup', {
             method: 'POST',
-            body: JSON.stringify({ password, musicPath: musicPath || undefined }),
+            body: JSON.stringify({ password, musicPath: musicPath || undefined, partyMode }),
           })
             .then((result) => {
               sessionStorage.setItem('hj.joinToken', result.joinToken);
@@ -699,6 +758,13 @@ function Setup({ onDone }: { onDone: () => void }) {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
+        <label className="flex flex-col gap-1 text-sm">
+          {t('jukebox.partyMode')}
+          <select className="min-h-12 rounded-xl bg-stone-900 px-3" value={partyMode} onChange={(event) => setPartyMode(event.target.value as 'personal' | 'party')}>
+            <option value="party">{t('party')}</option>
+            <option value="personal">{t('personal')}</option>
+          </select>
+        </label>
         <input
           placeholder={t('musicFolder')}
           className="rounded-xl bg-stone-900 px-3 py-3"

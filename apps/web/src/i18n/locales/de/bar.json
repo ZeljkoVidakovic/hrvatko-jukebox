@@ -1,4 +1,19 @@
 {
   "tab": "Rechnung",
-  "order": "Bestellung"
+  "order": "Bestellung",
+  "menu": "Karte",
+  "featured": "Empfohlen",
+  "inStock": "Auf Lager",
+  "note": "Hinweis für die Bar",
+  "sent": "Bestellung gesendet",
+  "checkout": "Bestellung senden",
+  "host": "Freigeben",
+  "requestBill": "Rechnung bitten",
+  "openTable": "Tisch öffnen",
+  "joinTable": "Tisch beitreten",
+  "tokens": "Song-Jetons",
+  "balance": "Ihre Jetons",
+  "waiting": "Wartet auf das Personal",
+  "help": "Hilfe",
+  "sponsor": "Sponsor"
 }

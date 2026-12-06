@@ -1,4 +1,21 @@
 {
   "pendingTitle": "Čeka se domaćin",
-  "pendingBody": "Jukebox možeš koristiti kad te netko od osoblja pusti."
+  "pendingBody": "Jukebox možeš koristiti kad te netko od osoblja pusti.",
+  "clearQueue": "Isprazni red",
+  "skip": "Pomakni gore",
+  "playNext": "Sviraj sljedeću",
+  "moveUp": "Gore",
+  "moveDown": "Dolje",
+  "remove": "Ukloni",
+  "users": "Gosti",
+  "kick": "Izbaci",
+  "ban": "Zabrani",
+  "unban": "Ukloni zabranu",
+  "duplicateTitle": "Slična pjesma već je u katalogu",
+  "duplicateBody": "Ovo izgleda kao pjesma koja je već ovdje. I dalje možeš dodati svoju kopiju.",
+  "checkDuplicates": "Provjeri katalog",
+  "uploads": "Gostujući prijenosi",
+  "https": "HTTPS",
+  "autoplay": "Automatski sviraj kad je red prazan",
+  "partyMode": "Način"
 }

@@ -1,4 +1,19 @@
 {
   "tab": "Rachunek",
-  "order": "Zamówienie"
+  "order": "Zamówienie",
+  "menu": "Karta",
+  "featured": "Wyróżnione",
+  "inStock": "Na stanie",
+  "note": "Uwaga dla baru",
+  "sent": "Zamówienie wysłane",
+  "checkout": "Wyślij zamówienie",
+  "host": "Zatwierdź",
+  "requestBill": "Poproś o rachunek",
+  "openTable": "Otwórz stolik",
+  "joinTable": "Dołącz do stolika",
+  "tokens": "Żetony na piosenki",
+  "balance": "Twoje żetony",
+  "waiting": "Czeka na obsługę",
+  "help": "Pomoc",
+  "sponsor": "Sponsor"
 }

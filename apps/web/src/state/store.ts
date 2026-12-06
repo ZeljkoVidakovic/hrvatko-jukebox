@@ -13,6 +13,7 @@ interface JukeboxState {
   radioMode: 'queue' | 'radio';
   radioName: string | null;
   radioIcy: string | null;
+  skipPriceMinor: number;
   connect: () => void;
   reconnect: () => void;
   add: (trackId: number) => Promise<void>;
@@ -25,6 +26,7 @@ interface JukeboxState {
 
 let socket: WebSocket | null = null;
 let reconnectTimer: number | null = null;
+let reconnectAttempt = 0;
 
 export const useJukebox = create<JukeboxState>((set, get) => ({
   rev: 0,
@@ -37,6 +39,7 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
   radioMode: 'queue',
   radioName: null,
   radioIcy: null,
+  skipPriceMinor: 0,
   connect: () => {
     if (socket && socket.readyState <= 1) return;
     const base = apiBase();
@@ -44,15 +47,20 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
     const proto = target.protocol === 'https:' ? 'wss' : 'ws';
     socket = new WebSocket(`${proto}://${target.host}/ws`);
     socket.onopen = () => {
+      reconnectAttempt = 0;
       set({ connected: true, isAdmin: Boolean(adminToken()) });
       socket?.send(
         JSON.stringify({ type: 'auth', userToken: userToken(), adminToken: adminToken() }),
       );
     };
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       set({ connected: false });
+      socket = null;
+      if (event.code === 4001) return;
       if (reconnectTimer != null) window.clearTimeout(reconnectTimer);
-      reconnectTimer = window.setTimeout(() => get().connect(), 800);
+      const delay = Math.min(15_000, 800 * 2 ** reconnectAttempt);
+      reconnectAttempt += 1;
+      reconnectTimer = window.setTimeout(() => get().connect(), delay);
     };
     socket.onmessage = (event) => {
       const message = JSON.parse(String(event.data)) as {
@@ -63,6 +71,7 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
         queue?: { rev: number; items: QueueItemView[]; nowPlaying: QueueItemView | null };
         playback?: PlaybackView;
         quota?: QuotaView | null;
+        settingsPublic?: { skipEnabled?: boolean; skipPriceMinor?: number };
         mode?: 'queue' | 'radio';
         name?: string | null;
         icyTitle?: string | null;
@@ -92,6 +101,8 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
         });
       }
       if (message.type === 'state.snapshot' && message.quota) set({ quota: message.quota });
+      if (message.settingsPublic?.skipEnabled) set({ skipPriceMinor: message.settingsPublic.skipPriceMinor ?? 0 });
+      if (message.settingsPublic && message.settingsPublic.skipEnabled === false) set({ skipPriceMinor: 0 });
     };
   },
   reconnect: () => {

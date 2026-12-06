@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { absoluteUrl, api } from '../api';
+import { absoluteUrl, api, newIdempotencyKey } from '../api';
 import { useI18n } from '../i18n';
 import { useJukebox } from '../state/store';
 
@@ -13,6 +13,7 @@ export function NowPlaying() {
   const previous = useJukebox((state) => state.previous);
   const volume = useJukebox((state) => state.volume);
   const isAdmin = useJukebox((state) => state.isAdmin);
+  const skipPrice = useJukebox((state) => state.skipPriceMinor);
   const radioMode = useJukebox((state) => state.radioMode);
   const radioName = useJukebox((state) => state.radioName);
   const radioIcy = useJukebox((state) => state.radioIcy);
@@ -121,17 +122,92 @@ export function NowPlaying() {
           />
         </label>
       ) : null}
-      <ol className="mt-3 max-h-40 space-y-1 overflow-auto text-sm">
+      {isAdmin ? (
+        <button type="button" className="mt-3 min-h-12 text-sm underline" onClick={() => void api('/api/admin/queue/clear', { method: 'POST' })}>
+          {t('jukebox.clearQueue')}
+        </button>
+      ) : null}
+      <ol className="mt-3 max-h-64 space-y-2 overflow-auto text-sm">
         {items.map((item, index) => (
-          <li key={item.id} className="flex justify-between gap-3">
+          <li key={item.id} className="flex flex-wrap items-center justify-between gap-2">
             <span className="truncate">
               {index + 1}. {item.track.title}
               <span className="text-amber-200/50"> · {item.addedBy.nickname || t('guest')}</span>
+            </span>
+            <span className="flex flex-wrap gap-1">
+              {skipPrice > 0 && index > 0 ? (
+                <button
+                  type="button"
+                  className="min-h-12 rounded-full bg-amber-500 px-3 text-stone-950"
+                  onClick={() =>
+                    void api(`/api/queue/${item.id}/skip`, {
+                      method: 'POST',
+                      headers: { 'idempotency-key': newIdempotencyKey() },
+                    })
+                  }
+                >
+                  {t('jukebox.skip')}
+                </button>
+              ) : null}
+              {isAdmin ? (
+                <>
+                  <button type="button" className="min-h-12 rounded-full bg-stone-800 px-3" onClick={() => void move(item.id, index === 0 ? null : items[index - 1]?.id ?? null, true)}>
+                    {t('jukebox.playNext')}
+                  </button>
+                  <button type="button" className="min-h-12 rounded-full bg-stone-800 px-3" disabled={index === 0} onClick={() => void move(item.id, index <= 1 ? null : items[index - 2]?.id ?? null, false)}>
+                    {t('jukebox.moveUp')}
+                  </button>
+                  <button
+                    type="button"
+                    className="min-h-12 rounded-full bg-stone-800 px-3"
+                    disabled={index === items.length - 1}
+                    onClick={() => void api(`/api/admin/queue/${item.id}/move`, { method: 'POST', body: JSON.stringify({ afterItemId: items[index + 1]?.id ?? item.id }) })}
+                  >
+                    {t('jukebox.moveDown')}
+                  </button>
+                  <button type="button" className="min-h-12 rounded-full bg-stone-800 px-3" onClick={() => void api(`/api/admin/queue/${item.id}`, { method: 'DELETE' })}>
+                    {t('jukebox.remove')}
+                  </button>
+                </>
+              ) : null}
             </span>
           </li>
         ))}
         {items.length === 0 ? <li className="text-amber-200/50">{t('queueEmpty')}</li> : null}
       </ol>
+      {isAdmin ? <AdminPeople /> : null}
+    </section>
+  );
+}
+
+function move(itemId: number, afterItemId: number | null, _next: boolean): Promise<unknown> {
+  return api(`/api/admin/queue/${itemId}/move`, { method: 'POST', body: JSON.stringify({ afterItemId }) });
+}
+
+function AdminPeople() {
+  const { t } = useI18n();
+  const [users, setUsers] = useState<{ id: string; nickname: string; banned: boolean }[]>([]);
+  useEffect(() => {
+    void api<{ users: { id: string; nickname: string; banned: boolean }[] }>('/api/admin/users').then((data) => setUsers(data.users));
+  }, []);
+  return (
+    <section className="mt-4">
+      <h3 className="text-sm text-amber-100/70">{t('jukebox.users')}</h3>
+      <ul className="mt-2 flex flex-col gap-2">
+        {users.map((user) => (
+          <li key={user.id} className="flex items-center justify-between gap-2">
+            <span>{user.nickname}</span>
+            <span className="flex gap-1">
+              <button type="button" className="min-h-12 rounded-full bg-stone-800 px-3" onClick={() => void api(`/api/members/${user.id}/kick`, { method: 'POST', body: JSON.stringify({ reason: 'kick' }) })}>
+                {t('jukebox.kick')}
+              </button>
+              <button type="button" className="min-h-12 rounded-full bg-stone-800 px-3" onClick={() => void api(user.banned ? `/api/admin/users/${user.id}/unban` : `/api/admin/users/${user.id}/ban`, { method: 'POST', body: user.banned ? undefined : JSON.stringify({}) })}>
+                {user.banned ? t('jukebox.unban') : t('jukebox.ban')}
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

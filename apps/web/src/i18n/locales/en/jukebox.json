@@ -1,4 +1,21 @@
 {
   "pendingTitle": "Waiting for the host",
-  "pendingBody": "You can use the jukebox when someone on staff lets you in."
+  "pendingBody": "You can use the jukebox when someone on staff lets you in.",
+  "clearQueue": "Clear queue",
+  "skip": "Move up",
+  "playNext": "Play next",
+  "moveUp": "Up",
+  "moveDown": "Down",
+  "remove": "Remove",
+  "users": "Guests",
+  "kick": "Kick",
+  "ban": "Ban",
+  "unban": "Unban",
+  "duplicateTitle": "A similar song is already in the library",
+  "duplicateBody": "This looks like a song already here. You can still add your own copy.",
+  "checkDuplicates": "Check the library",
+  "uploads": "Guest uploads",
+  "https": "HTTPS",
+  "autoplay": "Autoplay when empty",
+  "partyMode": "Mode"
 }
