@@ -63,10 +63,15 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         frameAncestors: ["'none'"],
+        upgradeInsecureRequests: https ? [] : null,
       },
     },
     crossOriginEmbedderPolicy: false,
     crossOriginResourcePolicy: { policy: 'cross-origin' },
+    // Only ask browsers to upgrade to HTTPS when HTTPS is really served. Over plain
+    // http on a LAN IP, upgrade-insecure-requests made Chrome fetch the scripts over
+    // https, which failed and left a blank page.
+    strictTransportSecurity: https ? undefined : false,
   });
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
@@ -168,9 +173,10 @@ export async function start(): Promise<void> {
   // since the port can fall back past 8787 and HTTPS can be switched on.
   const urlFile = path.join(paths.dataDir, 'host-url.txt');
 
-  const shutdown = async (code = 0): Promise<void> => {
+  const shutdown = async (code = 0, reason = 'unknown'): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
+    log.info(`Hrvatko Jukebox shutting down (reason: ${reason})`);
     tray?.stop();
     fs.rmSync(urlFile, { force: true });
     try {
@@ -205,19 +211,19 @@ export async function start(): Promise<void> {
         dataDir: paths.dataDir,
         log,
         onQuit: () => {
-          void shutdown(0);
+          void shutdown(0, 'tray quit');
         },
       });
     } catch (error) {
       // The tray is a convenience. A tray failure must not stop the jukebox.
       log.warn(`Tray failed to start. Use ${scheme}://localhost:${port}/host`, error);
     }
-    process.on('SIGINT', () => {
-      void shutdown(0);
-    });
-    process.on('SIGTERM', () => {
-      void shutdown(0);
-    });
+    // SIGHUP: console window closed; SIGBREAK: Ctrl+Break (Windows).
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) {
+      process.on(signal, () => {
+        void shutdown(0, signal);
+      });
+    }
   } catch (error) {
     fs.rmSync(urlFile, { force: true });
     try {
