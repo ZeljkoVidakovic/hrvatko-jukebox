@@ -68,7 +68,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""H
 Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-jukebox.vbs"""; WorkingDir: "{app}"; Description: "Start Hrvatko Jukebox and open it in the browser"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-Process node -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{app}\node\node.exe' } | Stop-Process -Force"""; Flags: runhidden waituntilterminated; RunOnceId: "StopHrvatkoHost"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-Process node,mpv,ffmpeg -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{app}\*' } | Stop-Process -Force"""; Flags: runhidden waituntilterminated; RunOnceId: "StopHrvatkoHost"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hrvatko Jukebox"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveHrvatkoRule"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hrvatko Jukebox mDNS"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveHrvatkoMdns"
 
@@ -76,16 +76,15 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Type: files; Name: "{userstartup}\Hrvatko Jukebox.lnk"
 
 [Code]
-// Stop a running host from this install folder before files are replaced.
+// Stop a running host (node.exe) and its mpv/ffmpeg children from this install
+// folder before files are replaced, so locked files do not block an upgrade.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
-  NodeExe: String;
 begin
-  NodeExe := ExpandConstant('{app}\node\node.exe');
-  if FileExists(NodeExe) then
+  if DirExists(ExpandConstant('{app}\node')) then
     Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -ExecutionPolicy Bypass -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq ''' + NodeExe + ''' } | Stop-Process -Force"',
+      '-NoProfile -ExecutionPolicy Bypass -Command "Get-Process node,mpv,ffmpeg -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' + ExpandConstant('{app}') + '\*'' } | Stop-Process -Force"',
       '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
 end;
