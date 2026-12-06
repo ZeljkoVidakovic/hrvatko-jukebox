@@ -68,6 +68,9 @@ export class FloorService {
     if (plan.layout_rev !== baseRev) throw new HttpError(409, 'STALE_REV', 'The floor plan changed; reload it');
     const labels = new Set<string>();
     for (const table of body.tables) {
+      if (!table || typeof table.label !== 'string' || !table.label.trim()) {
+        throw new HttpError(400, 'VALIDATION', 'Each table needs a label');
+      }
       if (labels.has(table.label.toLocaleLowerCase('hr'))) {
         throw new HttpError(400, 'VALIDATION', 'Table labels must be unique');
       }

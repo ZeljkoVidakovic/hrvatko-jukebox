@@ -14,6 +14,7 @@ export interface EventReport {
     outstanding: number;
     writtenOff: number;
     tips: number;
+    skips: number;
   };
   people: { userId: string; nickname: string; charges: number; payments: number; balance: number }[];
   tables: { label: string; charges: number; payments: number; balance: number; receiptNos: string[] }[];
@@ -26,11 +27,12 @@ export function buildReport(db: DB, settings: SettingsService, partyId: string):
   const party = partyById(db, partyId);
   const charges = db
     .prepare(
-      `SELECT c.kind, c.amount_minor, c.voided_at, c.user_id, t.kind AS tab_kind, t.table_session_id, t.status AS tab_status, t.id AS tab_id
+      `SELECT c.kind, c.ref_type, c.amount_minor, c.voided_at, c.user_id, t.kind AS tab_kind, t.table_session_id, t.status AS tab_status, t.id AS tab_id
        FROM charges c JOIN tabs t ON t.id = c.tab_id WHERE t.party_id = ?`,
     )
     .all(partyId) as {
     kind: string;
+    ref_type: string | null;
     amount_minor: number;
     voided_at: number | null;
     user_id: string | null;
@@ -58,6 +60,9 @@ export function buildReport(db: DB, settings: SettingsService, partyId: string):
   const livePayments = payments.filter((row) => !row.voided_at);
   const chargesByKind: Record<string, number> = {};
   for (const row of liveCharges) chargesByKind[row.kind] = (chargesByKind[row.kind] ?? 0) + row.amount_minor;
+  const skips = liveCharges
+    .filter((row) => row.ref_type === 'queue_skip')
+    .reduce((sum, row) => sum + row.amount_minor, 0);
   const paymentsByMethod: Record<string, number> = {};
   for (const row of livePayments) paymentsByMethod[row.method] = (paymentsByMethod[row.method] ?? 0) + row.amount_minor;
   const peopleMap = new Map<string, { charges: number; payments: number }>();
@@ -146,6 +151,7 @@ export function buildReport(db: DB, settings: SettingsService, partyId: string):
       outstanding: people.filter((person) => person.balance > 0).reduce((sum, person) => sum + person.balance, 0),
       writtenOff,
       tips: chargesByKind.tip ?? 0,
+      skips,
     },
     people: people.sort((a, b) => b.balance - a.balance),
     tables,

@@ -25,21 +25,30 @@ export function registerMediaRoutes(app: FastifyInstance, ctx: HostContext): voi
   app.get('/api/stream-token/:trackId', { config: { auth: 'user' } }, async (request) => {
     const params = z.object({ trackId: z.coerce.number().int().positive() }).parse(request.params);
     const userId = request.userId ?? ctx.queue.hostUserId;
+    const track = ctx.library.getTrack(params.trackId);
+    if (!track) throw new HttpError(404, 'NOT_FOUND', 'Track not found');
+    if (!request.isAdmin && request.staffRole !== 'admin' && request.staffRole !== 'owner') {
+      if (!ctx.sources.guestMayStream(userId, track, ctx.queue.partyId)) {
+        throw new HttpError(403, 'SOURCE_NOT_ALLOWED', 'That song is not in a folder guests can use');
+      }
+    }
     return ctx.tokens.sign(params.trackId, userId);
   });
 
   app.get('/api/stream/:trackId', { config: { auth: 'public' } }, async (request, reply) => {
     const params = z.object({ trackId: z.coerce.number().int().positive() }).parse(request.params);
     const query = z.object({ st: z.string().optional(), transcode: z.string().optional() }).parse(request.query);
-    if (!authorised(ctx, request, params.trackId, query.st)) {
-      throw new HttpError(401, 'UNAUTHORIZED', 'Sign in to listen');
-    }
+    const who = authorised(ctx, request, params.trackId, query.st);
+    if (!who) throw new HttpError(401, 'UNAUTHORIZED', 'Sign in to listen');
     const track = ctx.library.getTrack(params.trackId);
     const root = track ? ctx.library.listRoots().find((item) => item.id === track.root_id) : undefined;
     if (!track || !root) throw new HttpError(404, 'NOT_FOUND', 'Track not found');
-    const listener = listenerId(ctx, request);
-    if (listener.userId && !listener.staff && !ctx.sources.guestMayStream(listener.userId, track, ctx.queue.partyId)) {
-      throw new HttpError(403, 'SOURCE_NOT_ALLOWED', 'That song is not in a folder guests can use');
+    if (who.userId && !who.staff) {
+      const gate = ctx.membership.canUse(who.userId, 'GET', '/api/queue');
+      if (!gate.ok) throw new HttpError(403, gate.code, 'You cannot use this party');
+      if (!ctx.sources.guestMayStream(who.userId, track, ctx.queue.partyId)) {
+        throw new HttpError(403, 'SOURCE_NOT_ALLOWED', 'That song is not in a folder guests can use');
+      }
     }
     const file = path.join(root.path, ...track.rel_path.split('/'));
     if (!fs.existsSync(file)) throw new HttpError(404, 'NOT_FOUND', 'File is missing');
@@ -135,19 +144,26 @@ export function registerMediaRoutes(app: FastifyInstance, ctx: HostContext): voi
   });
 }
 
-function listenerId(ctx: HostContext, request: FastifyRequest): { userId: string | null; staff: boolean } {
-  const header = request.headers.authorization;
-  const token = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
-  const staff = ctx.staff.fromToken(token);
-  const user = ctx.auth.userFromToken(token);
-  return { userId: user?.id ?? null, staff: Boolean(staff) || ctx.auth.adminFromToken(token) };
-}
-
-function authorised(ctx: HostContext, request: FastifyRequest, trackId: number, token: string | undefined): boolean {
-  if (token && ctx.tokens.verify(token, trackId)) return true;
+function authorised(
+  ctx: HostContext,
+  request: FastifyRequest,
+  trackId: number,
+  token: string | undefined,
+): { userId: string | null; staff: boolean } | null {
+  if (token) {
+    const signed = ctx.tokens.verify(token, trackId);
+    if (signed) return { userId: signed.userId, staff: false };
+  }
   const header = request.headers.authorization;
   const bearer = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
-  return Boolean(ctx.auth.userFromToken(bearer) || ctx.auth.adminFromToken(bearer));
+  const staff = ctx.staff.fromToken(bearer);
+  if (staff || ctx.auth.adminFromToken(bearer)) {
+    const user = ctx.auth.userFromToken(bearer);
+    return { userId: user?.id ?? null, staff: true };
+  }
+  const user = ctx.auth.userFromToken(bearer);
+  if (!user) return null;
+  return { userId: user.id, staff: false };
 }
 
 function unsatisfiable(reply: FastifyReply, total: number) {

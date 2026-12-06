@@ -9,6 +9,7 @@ export function registerPublicRoutes(app: FastifyInstance, ctx: HostContext): vo
   app.post('/api/setup', { config: { auth: 'localhost' } }, async (request) => {
     const body = setupBodySchema.parse(request.body);
     const result = ctx.auth.setup(body.password);
+    ctx.settings.set('party_mode', body.partyMode ?? 'party');
     ensureOwner(ctx.db, ctx.settings.raw('admin_password_hash'));
     if (body.musicPath) {
       const root = ctx.library.addRoot(body.musicPath);
@@ -40,10 +41,8 @@ export function registerPublicRoutes(app: FastifyInstance, ctx: HostContext): vo
   app.post('/api/me/nickname', { config: { auth: 'user' } }, async (request) => {
     const body = nicknameBodySchema.parse(request.body);
     if (!request.userId) return { ok: false };
-    ctx.db
-      .prepare('UPDATE users SET nickname = ? WHERE id = ?')
-      .run(body.nickname.trim(), request.userId);
-    return { ok: true };
+    const nickname = ctx.auth.changeNickname(request.userId, body.nickname);
+    return { ok: true, nickname };
   });
 }
 

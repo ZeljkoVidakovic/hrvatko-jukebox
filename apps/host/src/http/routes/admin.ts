@@ -102,14 +102,40 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
       sponsorRotationSeconds: 'sponsor_rotation_seconds',
       retentionDays: 'retention_days',
       ledgerHashChain: 'ledger_hash_chain',
+      queueSkipEnabled: 'queue_skip_enabled',
+      queueSkipPriceMinor: 'queue_skip_price_minor',
+      tvShowNowPlaying: 'tv_show_now_playing',
+      tvShowQueue: 'tv_show_queue',
+      tvShowQr: 'tv_show_qr',
+      tvShowSponsors: 'tv_show_sponsors',
+      tvShowProducts: 'tv_show_products',
     };
     for (const [field, key] of Object.entries(map)) {
       if (field in body) ctx.settings.set(key, body[field as keyof typeof body] as Settings[SettingKey]);
     }
     if (body.uploadsRootPath) ctx.settings.setRaw('uploads_root_path', body.uploadsRootPath);
+    if (body.radioCountries) {
+      const countries = body.radioCountries.map((code) => code.toUpperCase());
+      ctx.settings.set('radio_countries', countries);
+      const builtin = ctx.db
+        .prepare(`SELECT id, config FROM radio_sources WHERE is_builtin = 1 AND type = 'radio_browser'`)
+        .all() as { id: number; config: string }[];
+      for (const source of builtin) {
+        const config = JSON.parse(source.config) as Record<string, unknown>;
+        if (typeof config.countrycode !== 'string') continue;
+        config.countrycode = countries[0];
+        config.countries = countries;
+        ctx.db.prepare('UPDATE radio_sources SET config = ? WHERE id = ?').run(JSON.stringify(config), source.id);
+      }
+    }
     ctx.hub.broadcast({
       type: 'settings.updated',
-      settingsPublic: { partyMode: ctx.settings.get('party_mode'), joinLocked: ctx.settings.get('join_locked') },
+      settingsPublic: {
+        partyMode: ctx.settings.get('party_mode'),
+        joinLocked: ctx.settings.get('join_locked'),
+        skipEnabled: ctx.settings.get('queue_skip_enabled') && ctx.settings.get('queue_skip_price_minor') > 0,
+        skipPriceMinor: ctx.settings.get('queue_skip_price_minor'),
+      },
     });
     ctx.queue.publish();
     return settingsView(ctx);
@@ -228,6 +254,22 @@ function settingsView(ctx: HostContext) {
     guestsCanChangeVolume: ctx.settings.get('guests_can_change_volume'),
     radioWeeklyRefetch: ctx.settings.get('radio_weekly_refetch'),
     httpsEnabled: ctx.settings.get('https_enabled'),
+    adminLanAccess: ctx.settings.get('admin_lan_access'),
+    joinApproval: ctx.settings.get('join_approval'),
+    queueSkipEnabled: ctx.settings.get('queue_skip_enabled'),
+    queueSkipPriceMinor: ctx.settings.get('queue_skip_price_minor'),
+    radioCountries: ctx.settings.get('radio_countries'),
+    tvShowNowPlaying: ctx.settings.get('tv_show_now_playing'),
+    tvShowQueue: ctx.settings.get('tv_show_queue'),
+    tvShowQr: ctx.settings.get('tv_show_qr'),
+    tvShowSponsors: ctx.settings.get('tv_show_sponsors'),
+    tvShowProducts: ctx.settings.get('tv_show_products'),
+    waiterMaxDiscountPct: ctx.settings.get('waiter_max_discount_pct'),
+    waitersControlQueue: ctx.settings.get('waiters_control_queue'),
+    ordersRequireAccept: ctx.settings.get('orders_require_accept'),
+    allowOrderingWithoutTable: ctx.settings.get('allow_ordering_without_table'),
+    currency: ctx.settings.get('currency'),
+    venueName: ctx.settings.get('venue_name'),
   };
 }
 

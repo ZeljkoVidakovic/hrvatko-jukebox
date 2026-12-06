@@ -12,6 +12,9 @@ export interface TrackScope {
   params: (string | number)[];
 }
 
+/** `_` and `%` are literal folder characters. LIKE treats them as wildcards unless escaped. */
+const LIKE_CHILD = `t.rel_dir LIKE replace(replace(replace(a.rel_dir, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '/%' ESCAPE '\\'`;
+
 /** Path-boundary allowlist. `Rock` does not match `Rock2`. An empty relDir is the whole root. */
 export function trackAllowed(
   track: { root_id: number; rel_dir: string; uploaded_by: string | null },
@@ -44,8 +47,8 @@ export class SourceService {
 
   replace(mode: 'all' | 'allowlist', allowGuestUploads: boolean, entries: AllowEntry[]): void {
     for (const entry of entries) {
-      if (/[%_\\]/.test(entry.relDir)) {
-        throw new HttpError(400, 'VALIDATION', 'Folder names cannot include % _ or \\');
+      if (entry.relDir.includes('\\') || entry.relDir.includes('..')) {
+        throw new HttpError(400, 'VALIDATION', 'Folder names cannot include \\ or ..');
       }
     }
     const run = this.db.transaction(() => {
@@ -72,7 +75,7 @@ export class SourceService {
             AND (
               a.rel_dir = ''
               OR t.rel_dir = a.rel_dir
-              OR t.rel_dir LIKE a.rel_dir || '/%'
+              OR ${LIKE_CHILD}
             )
         )
       )`,
@@ -108,7 +111,7 @@ export class SourceService {
         `SELECT count(*) AS n FROM tracks t WHERE t.missing = 0 AND EXISTS (
            SELECT 1 FROM library_allowlist a
            WHERE a.root_id = t.root_id
-             AND (a.rel_dir = '' OR t.rel_dir = a.rel_dir OR t.rel_dir LIKE a.rel_dir || '/%')
+             AND (a.rel_dir = '' OR t.rel_dir = a.rel_dir OR ${LIKE_CHILD})
          )`,
       )
       .get() as { n: number };

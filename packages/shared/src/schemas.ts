@@ -30,6 +30,7 @@ export const passwordChangeSchema = z.object({
 export const setupBodySchema = z.object({
   password: z.string().min(8).max(200),
   musicPath: z.string().min(1).optional(),
+  partyMode: z.enum(['personal', 'party']).optional(),
 });
 
 export const addQueueBodySchema = z.object({
@@ -113,6 +114,14 @@ export const settingsPatchSchema = z
     sponsorRotationSeconds: z.number().int().min(3).max(120).optional(),
     retentionDays: z.number().int().min(1).max(3650).optional(),
     ledgerHashChain: z.boolean().optional(),
+    queueSkipEnabled: z.boolean().optional(),
+    queueSkipPriceMinor: z.number().int().min(0).max(1_000_000_00).optional(),
+    radioCountries: z.array(z.string().regex(/^[A-Za-z]{2}$/)).min(1).max(20).optional(),
+    tvShowNowPlaying: z.boolean().optional(),
+    tvShowQueue: z.boolean().optional(),
+    tvShowQr: z.boolean().optional(),
+    tvShowSponsors: z.boolean().optional(),
+    tvShowProducts: z.boolean().optional(),
   })
   .strict();
 

@@ -1,6 +1,6 @@
 {
   "name": "hrvatko-jukebox",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.33.4",
@@ -13,11 +13,11 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck": "pnpm --filter @hrvatko-jukebox/shared build && pnpm -r --if-present typecheck",
     "test": "pnpm --filter @hrvatko-jukebox/shared build && pnpm -r --if-present test",
     "i18n:check": "node scripts/i18n-check.mjs",
     "reset-admin": "pnpm --filter @hrvatko-jukebox/host reset-admin",
-    "android:sync": "pnpm --filter @hrvatko-jukebox/web build && pnpm --filter @hrvatko-jukebox/android sync",
+    "android:sync": "pnpm --filter @hrvatko-jukebox/shared build && pnpm --filter @hrvatko-jukebox/web build && pnpm --filter @hrvatko-jukebox/android sync",
     "android:debug": "pnpm android:sync && pnpm --filter @hrvatko-jukebox/android debug",
     "fixtures": "pnpm --filter @hrvatko-jukebox/host fixtures",
     "package:win": "node scripts/package-win.mjs"

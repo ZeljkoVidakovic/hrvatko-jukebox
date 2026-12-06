@@ -93,27 +93,59 @@ export class UploadService {
       fs.rmSync(tmp, { force: true });
       throw new HttpError(400, 'NOT_AUDIO', 'That file does not look like playable audio');
     }
-    const count = this.library.uploadCount(options.userId);
-    const limit = this.settings.get('max_uploads_per_user');
-    if (limit != null && count >= limit) {
-      fs.rmSync(tmp, { force: true });
-      throw new HttpError(409, 'UPLOAD_QUOTA', 'Upload count reached');
-    }
-    const used = this.library.uploadBytes(options.userId);
-    if (used + bytes > this.settings.get('guest_upload_quota_mb') * 1024 * 1024) {
-      fs.rmSync(tmp, { force: true });
-      throw new HttpError(409, 'UPLOAD_QUOTA', 'Upload size reached');
-    }
     const fileName = this.uniqueFile(folder, sanitiseFileName(path.basename(options.filename)));
     const destination = path.join(this.rootDir(), folder, fileName);
-    fs.renameSync(tmp, destination);
-    await this.library.scanMany([rootId]);
-    const rel = `${folder}/${fileName}`.split(path.sep).join('/');
-    const track = this.library.findByRel(rootId, rel);
-    if (!track) throw new HttpError(500, 'INTERNAL', 'Upload was not indexed');
-    this.library.markUpload(track.id, options.userId, sha, bytes);
-    this.hub.broadcast({ type: 'library.updated', rootId, dir: folder });
-    return { trackId: track.id, duplicate: false };
+    return this.exclusive(options.userId, async () => {
+      const limit = this.settings.get('max_uploads_per_user');
+      const count = this.library.uploadCount(options.userId);
+      if (limit != null && count >= limit) {
+        fs.rmSync(tmp, { force: true });
+        throw new HttpError(409, 'UPLOAD_QUOTA', 'Upload count reached');
+      }
+      const used = this.library.uploadBytes(options.userId);
+      if (used + bytes > this.settings.get('guest_upload_quota_mb') * 1024 * 1024) {
+        fs.rmSync(tmp, { force: true });
+        throw new HttpError(409, 'UPLOAD_QUOTA', 'Upload size reached');
+      }
+      fs.renameSync(tmp, destination);
+      try {
+        const trackId = await this.library.indexFile(rootId, destination);
+        if (!trackId) throw new HttpError(500, 'INTERNAL', 'Upload was not indexed');
+        this.library.markUpload(trackId, options.userId, sha, bytes);
+        this.hub.broadcast({ type: 'library.updated', rootId, dir: folder });
+        const saved = this.library.getTrack(trackId);
+        const dupes = this.library.duplicates({
+          title: saved?.title || undefined,
+          artist: saved?.artist || undefined,
+          sha256: sha,
+          exceptId: trackId,
+        });
+        return { trackId, duplicate: dupes.likely, matches: dupes.matches };
+      } catch (error) {
+        fs.rmSync(destination, { force: true });
+        throw error;
+      }
+    });
+  }
+
+  private tails = new Map<string, Promise<void>>();
+
+  private async exclusive<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.tails.get(userId) ?? Promise.resolve();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.tails.set(
+      userId,
+      prev.then(() => gate, () => gate),
+    );
+    await prev.catch(() => undefined);
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
   }
 
   private folderFor(userId: string, nickname: string): string {
@@ -159,16 +191,19 @@ export class UploadService {
     if (!row) throw new HttpError(404, 'NOT_FOUND', 'Folder not found');
     const tracks = this.library.tracksInDir(row.root_id, row.folder_name);
     for (const track of tracks) this.queue.removeIfQueued(track.id);
-    fs.rmSync(path.join(this.rootDir(), row.folder_name), { recursive: true, force: true });
     this.library.deleteUploadFolder(row);
+    fs.rmSync(path.join(this.rootDir(), row.folder_name), { recursive: true, force: true });
   }
 
   deleteTrack(trackId: number): void {
     const track = this.library.getTrack(trackId);
     if (!track) throw new HttpError(404, 'NOT_FOUND', 'Track not found');
-    this.queue.removeIfQueued(trackId);
     const root = this.library.listRoots().find((item) => item.id === track.root_id);
-    if (root) fs.rmSync(path.join(root.path, ...track.rel_path.split('/')), { force: true });
+    if (!root || root.kind !== 'uploads') {
+      throw new HttpError(403, 'FORBIDDEN', 'Only an uploaded song can be deleted');
+    }
+    this.queue.removeIfQueued(trackId);
     this.library.deleteTrack(trackId);
+    fs.rmSync(path.join(root.path, ...track.rel_path.split('/')), { force: true });
   }
 }

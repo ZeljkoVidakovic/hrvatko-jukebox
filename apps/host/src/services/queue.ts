@@ -86,9 +86,18 @@ export class QueueService {
         )
         .run(this.partyId, randomBytes(16).toString('hex'), Date.now());
     }
+    const saved = this.settings.raw('host_user_id');
+    if (saved) {
+      const row = this.db.prepare('SELECT id FROM users WHERE id = ?').get(saved) as { id: string } | undefined;
+      if (row) {
+        this.hostUserId = row.id;
+        return;
+      }
+    }
     const host = this.db.prepare(`SELECT id FROM users WHERE nickname = 'Host' LIMIT 1`).get() as { id: string } | undefined;
     if (host) {
       this.hostUserId = host.id;
+      this.settings.setRaw('host_user_id', host.id);
       return;
     }
     this.hostUserId = crypto.randomUUID();
@@ -99,6 +108,7 @@ export class QueueService {
         `INSERT INTO users(id, nickname, token_hash, created_at, last_seen_at) VALUES (?, 'Host', ?, ?, ?)`,
       )
       .run(this.hostUserId, tokenHash, now, now);
+    this.settings.setRaw('host_user_id', this.hostUserId);
   }
 
   rev(): number {
@@ -390,6 +400,20 @@ export class QueueService {
     this.db.prepare('UPDATE queue_items SET sort_key = ? WHERE id = ?').run(key, itemId);
     this.publish();
     void this.player?.syncPrefetch?.();
+  }
+
+  /** Move a waiting song up by one place. One payment, one step. */
+  bumpUp(itemId: number): { title: string } {
+    const row = this.byId(itemId);
+    if (!row || row.party_id !== this.partyId || row.status !== 'queued') {
+      throw new HttpError(409, 'CONFLICT', 'Only a waiting song can move up');
+    }
+    const waiting = this.items(`status = 'queued'`);
+    const index = waiting.findIndex((item) => item.id === itemId);
+    if (index <= 0) throw new HttpError(409, 'ALREADY_FIRST', 'That song is already next');
+    const after = index >= 2 ? waiting[index - 2]!.id : null;
+    this.move(itemId, after);
+    return { title: this.library.getTrack(row.track_id)?.title || 'Song' };
   }
 
   private renumber(waiting: QueueItemRow[]): void {

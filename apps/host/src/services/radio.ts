@@ -5,6 +5,7 @@ import { HttpError } from '../http/errors.js';
 import { fetchCapped } from '../radio-sources/http.js';
 import { fetchSource, sha1 } from '../radio-sources/parse.js';
 import { isHttpUrl, type StationInput } from '../radio-sources/types.js';
+import { isPrivateIPv4 } from './net.js';
 import { toFtsQuery } from './library.js';
 import type { LiveHub } from './hub.js';
 import { LiveRelay } from './live-relay.js';
@@ -129,10 +130,18 @@ export class RadioService {
       return this.source(id);
     }
     try {
-      const stations = await fetchSource(source.type, JSON.parse(source.config) as Record<string, unknown>, {
-        version: this.version,
-        get: (url) => fetchCapped(url, this.version),
-      });
+      const config = JSON.parse(source.config) as Record<string, unknown>;
+      const countries =
+        source.type === 'radio_browser' && typeof config.countrycode === 'string'
+          ? this.settings.get('radio_countries')
+          : [];
+      const stations =
+        countries.length > 0
+          ? await this.fetchCountries(config, countries)
+          : await fetchSource(source.type, config, {
+              version: this.version,
+              get: (url) => fetchCapped(url, this.version),
+            });
       this.upsert(source.id, stations);
       this.db
         .prepare(
@@ -176,6 +185,19 @@ export class RadioService {
       if (!source.enabled || source.type === 'manual') continue;
       await this.refetch(source.id);
     }
+  }
+
+  private async fetchCountries(config: Record<string, unknown>, countries: string[]): Promise<StationInput[]> {
+    const merged = new Map<string, StationInput>();
+    for (const code of countries) {
+      const batch = await fetchSource(
+        'radio_browser',
+        { ...config, countrycode: code.toUpperCase() },
+        { version: this.version, get: (url) => fetchCapped(url, this.version) },
+      );
+      for (const station of batch) merged.set(station.externalId, station);
+    }
+    return [...merged.values()];
   }
 
   private upsert(sourceId: number, stations: StationInput[]): void {
@@ -414,14 +436,9 @@ export class RadioService {
       return path.join(this.iconsDir, station.favicon_file);
     }
     if (!station.favicon_url || !isHttpUrl(station.favicon_url)) return null;
-    const response = await fetch(station.favicon_url, {
-      headers: { 'user-agent': `HrvatkoJukebox/${this.version}` },
-      signal: AbortSignal.timeout(20_000),
-    });
-    const type = response.headers.get('content-type') || '';
-    if (!type.startsWith('image/')) return null;
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > 512 * 1024) return null;
+    const fetched = await fetchPublicImage(station.favicon_url, this.version);
+    if (!fetched) return null;
+    const { bytes, type } = fetched;
     const ext = type.includes('png') ? 'png' : 'jpg';
     const file = `${stationId}.${ext}`;
     fs.writeFileSync(path.join(this.iconsDir, file), bytes);
@@ -490,4 +507,56 @@ interface RadioStation {
   url_resolved: string | null;
   favicon_url: string | null;
   favicon_file: string | null;
+}
+
+export function isBlockedHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
+  if (host === '::1' || host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) return true;
+  if (host.startsWith('127.') || host.startsWith('0.') || host.startsWith('169.254.') || host === '0.0.0.0') return true;
+  return isPrivateIPv4(host);
+}
+
+async function fetchPublicImage(start: string, version: string): Promise<{ bytes: Buffer; type: string } | null> {
+  let current = start;
+  for (let hop = 0; hop < 3; hop += 1) {
+    let url: URL;
+    try {
+      url = new URL(current);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (isBlockedHost(url.hostname)) return null;
+    const response = await fetch(url, {
+      redirect: 'manual',
+      headers: { 'user-agent': `HrvatkoJukebox/${version}` },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location');
+      if (!location) return null;
+      current = new URL(location, url).toString();
+      continue;
+    }
+    if (!response.ok) return null;
+    const type = response.headers.get('content-type') || '';
+    if (!type.startsWith('image/')) return null;
+    const reader = response.body?.getReader();
+    if (!reader) return null;
+    const chunks: Buffer[] = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 512 * 1024) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(Buffer.from(value));
+    }
+    return { bytes: Buffer.concat(chunks), type };
+  }
+  return null;
 }

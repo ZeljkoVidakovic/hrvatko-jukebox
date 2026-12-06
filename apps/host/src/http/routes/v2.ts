@@ -48,8 +48,7 @@ function actorOf(request: FastifyRequest): Actor {
 }
 
 function ledgerActor(request: FastifyRequest): LedgerActor {
-  if (request.staffRole === 'owner') return { type: 'owner', id: request.staffId };
-  if (request.staffId) return { type: 'staff', id: request.staffId };
+  if (request.staffRole) return { type: request.staffRole, id: request.staffId };
   return { type: 'guest', id: request.userId };
 }
 
@@ -71,6 +70,9 @@ function send(reply: FastifyReply, status: number, body: unknown) {
 }
 
 export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
+  app.get('/api/staff/picker', { config: { auth: 'public' } }, async () => ({
+    staff: ctx.staff.roster().map((row) => ({ id: row.id, displayName: row.displayName })),
+  }));
   app.post('/api/staff/login', { config: { auth: 'public' } }, async (request) => {
     const body = staffLoginSchema.parse(request.body);
     return ctx.staff.login(body.staffId, body.secret, request.ip, request.headers['user-agent'], body.deviceLabel);
@@ -159,7 +161,7 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
     ctx.membership.unban(actorOf(request), (request.params as { id: string }).id);
     return { ok: true };
   });
-  app.post('/api/members/:id/message-block', { config: { auth: 'staff' } }, async (request) => {
+  app.post('/api/members/:id/message-block', { config: { auth: 'staff', capability: 'members.ban' } }, async (request) => {
     const body = z.object({ blocked: z.boolean() }).parse(request.body);
     ctx.membership.setMessageBlock((request.params as { id: string }).id, body.blocked);
     return { ok: true };
@@ -286,6 +288,7 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
   app.post('/api/tabs/:id/charges', { config: { auth: 'staff' } }, async (request, reply) => {
     const body = manualChargeSchema.parse(request.body);
     const tabId = Number((request.params as { id: string }).id);
+    assertStaffCharge(ctx, request, tabId, body.kind, body.amountMinor);
     const hit = runIdempotent(ctx.db, headerKey(request.headers), request.staffId ?? 'staff', `charge:${tabId}`, () => {
       const id = ctx.ledger.charge({
         tabId,
@@ -330,7 +333,7 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
   });
   app.post('/api/charges/:id/void', { config: { auth: 'staff' } }, async (request) => {
     const body = reasonSchema.parse(request.body ?? {});
-    ctx.ledger.voidCharge(Number((request.params as { id: string }).id), ledgerActor(request), body.reason || 'void');
+    voidStaffCharge(ctx, request, Number((request.params as { id: string }).id), body.reason || 'void');
     return { ok: true };
   });
   app.post('/api/payments/:id/void', { config: { auth: 'admin' } }, async (request) => {
@@ -369,7 +372,23 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
     return reply.code(201).send({ id });
   });
   app.patch('/api/products/:id', { config: { auth: 'staff', capability: 'products.edit' } }, async (request) => {
-    ctx.catalog.patch(Number((request.params as { id: string }).id), request.body as Record<string, unknown>);
+    const body = z
+      .object({
+        name: z.record(z.string(), z.string()).optional(),
+        description: z.record(z.string(), z.string()).optional(),
+        priceMinor: z.number().int().min(0).optional(),
+        promoPriceMinor: z.number().int().min(0).nullable().optional(),
+        stockCount: z.number().int().min(0).nullable().optional(),
+        stockMode: z.enum(['none', 'count']).optional(),
+        categoryId: z.number().int().nullable().optional(),
+        available: z.boolean().optional(),
+        featured: z.boolean().optional(),
+        featuredRank: z.number().int().optional(),
+        sku: z.string().max(40).nullable().optional(),
+        sort: z.number().int().optional(),
+      })
+      .parse(request.body);
+    ctx.catalog.patch(Number((request.params as { id: string }).id), body);
     return { ok: true };
   });
   app.post('/api/products/:id/image', { config: { auth: 'staff', capability: 'products.edit' } }, async (request) => {
@@ -388,10 +407,10 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
     const id = ctx.catalog.saveCategory(body.name as I18nMap, body.sort ?? 0);
     return reply.code(201).send({ id });
   });
-  app.get('/api/products/export.csv', { config: { auth: 'staff' } }, async (_request, reply) => {
+  app.get('/api/products/export.csv', { config: { auth: 'staff', capability: 'products.edit' } }, async (_request, reply) => {
     return reply.type('text/csv; charset=utf-8').send(ctx.catalog.exportCsv());
   });
-  app.get('/api/products/export.json', { config: { auth: 'staff' } }, async () => JSON.parse(ctx.catalog.exportJson()) as unknown);
+  app.get('/api/products/export.json', { config: { auth: 'staff', capability: 'products.edit' } }, async () => JSON.parse(ctx.catalog.exportJson()) as unknown);
   app.get('/api/products/template.csv', { config: { auth: 'staff' } }, async (_request, reply) => {
     return reply.type('text/csv; charset=utf-8').send(ctx.catalog.templateCsv());
   });
@@ -412,7 +431,7 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
   });
 
   app.get('/api/tables', { config: { auth: 'user' } }, async () => ({ tables: ctx.ordering.listTables() }));
-  app.post('/api/tables', { config: { auth: 'staff' } }, async (request, reply) => {
+  app.post('/api/tables', { config: { auth: 'staff', capability: 'tables.staff' } }, async (request, reply) => {
     const body = z.object({ label: z.string().min(1).max(40), seats: z.number().int().min(1).max(50) }).parse(request.body);
     const id = ctx.ordering.createFloorTable(body.label, body.seats);
     return reply.code(201).send({ id });
@@ -439,7 +458,7 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
     return { ok: true };
   });
   app.get('/api/me/table', { config: { auth: 'user' } }, async (request) => ctx.ordering.myTable(request.userId!));
-  app.post('/api/tables/:id/move', { config: { auth: 'staff' } }, async (request) => {
+  app.post('/api/tables/:id/move', { config: { auth: 'staff', capability: 'tables.staff' } }, async (request) => {
     const body = z.object({ toTableId: z.number().int().positive() }).parse(request.body);
     ctx.ordering.moveSession(Number((request.params as { id: string }).id), body.toTableId);
     return { ok: true };
@@ -455,8 +474,14 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
   app.get('/api/orders', { config: { auth: 'staff' } }, async () => {
     const party = currentParty(ctx.db);
     if (!party) return { orders: [] };
+    const orders = ctx.db.prepare('SELECT * FROM orders WHERE party_id = ? ORDER BY id DESC LIMIT 200').all(party.id) as {
+      id: number;
+    }[];
     return {
-      orders: ctx.db.prepare('SELECT * FROM orders WHERE party_id = ? ORDER BY id DESC LIMIT 200').all(party.id),
+      orders: orders.map((order) => ({
+        ...order,
+        items: ctx.db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(order.id),
+      })),
     };
   });
   app.post('/api/orders/:id/accept', { config: { auth: 'staff' } }, async (request) => {
@@ -466,6 +491,14 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
   app.post('/api/orders/:id/serve', { config: { auth: 'staff' } }, async (request) => {
     ctx.ordering.transition(Number((request.params as { id: string }).id), 'serve', ledgerActor(request));
     return { ok: true };
+  });
+  app.post('/api/orders/:id/deliver', { config: { auth: 'staff', capability: 'orders.manage' } }, async (request) => {
+    const body = z
+      .object({
+        lines: z.array(z.object({ itemId: z.number().int().positive(), qty: z.number().int().min(0).max(20) })).min(1),
+      })
+      .parse(request.body);
+    return ctx.ordering.deliver(Number((request.params as { id: string }).id), body.lines, ledgerActor(request));
   });
   app.post('/api/orders/:id/cancel', { config: { auth: 'user' } }, async (request) => {
     const body = reasonSchema.parse(request.body ?? {});
@@ -535,12 +568,12 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
     return { ok: true };
   });
   app.get('/api/announcements', { config: { auth: 'public' } }, async () => ({ announcements: ctx.messages.activeAnnouncements() }));
-  app.post('/api/announcements', { config: { auth: 'staff' } }, async (request, reply) => {
+  app.post('/api/announcements', { config: { auth: 'admin' } }, async (request, reply) => {
     const body = announcementSchema.parse(request.body);
     const id = ctx.messages.announce(body.text, body.expiresAt, request.staffId!);
     return reply.code(201).send({ id });
   });
-  app.delete('/api/announcements/:id', { config: { auth: 'staff' } }, async (request) => {
+  app.delete('/api/announcements/:id', { config: { auth: 'admin' } }, async (request) => {
     ctx.messages.deleteAnnouncement(Number((request.params as { id: string }).id));
     return { ok: true };
   });
@@ -563,6 +596,9 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
     ctx.sponsors.record(request.userId!, body.impressions, body.clicks);
     return { ok: true };
   });
+  app.get('/api/sponsors', { config: { auth: 'staff', capability: 'sponsors.manage' } }, async () => ({
+    sponsors: ctx.db.prepare('SELECT * FROM sponsors ORDER BY id').all(),
+  }));
   app.post('/api/sponsors', { config: { auth: 'admin' } }, async (request, reply) => {
     const body = z
       .object({
@@ -601,10 +637,10 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
     return { ok: true };
   });
 
-  app.get('/api/events/:id/report', { config: { auth: 'staff' } }, async (request) =>
+  app.get('/api/events/:id/report', { config: { auth: 'staff', capability: 'reports.view' } }, async (request) =>
     buildReport(ctx.db, ctx.settings, (request.params as { id: string }).id),
   );
-  app.get('/api/events/:id/report.csv.zip', { config: { auth: 'staff' } }, async (request, reply) => {
+  app.get('/api/events/:id/report.csv.zip', { config: { auth: 'staff', capability: 'reports.view' } }, async (request, reply) => {
     const report = buildReport(ctx.db, ctx.settings, (request.params as { id: string }).id);
     const archive = new ZipArchive({ zlib: { level: 9 } });
     const chunks: Buffer[] = [];
@@ -618,7 +654,7 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
     const zip = await done;
     return reply.type('application/zip').header('content-disposition', 'attachment; filename="report.zip"').send(zip);
   });
-  app.get('/api/events/:id/report.pdf', { config: { auth: 'staff' } }, async (request, reply) => {
+  app.get('/api/events/:id/report.pdf', { config: { auth: 'staff', capability: 'reports.view' } }, async (request, reply) => {
     const report = buildReport(ctx.db, ctx.settings, (request.params as { id: string }).id);
     const pdf = await renderReportPdf(report);
     return reply.type('application/pdf').send(pdf);
@@ -637,4 +673,93 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
   });
   app.get('/api/onboarding', { config: { auth: 'staff' } }, async () => ({ steps: onboarding(ctx.db, ctx.settings) }));
   app.post('/api/demo', { config: { auth: 'owner' } }, async () => seedDemo(ctx.db, ctx.catalog, ctx.ordering));
+}
+
+function assertStaffCharge(
+  ctx: HostContext,
+  request: FastifyRequest,
+  tabId: number,
+  kind: 'manual' | 'discount' | 'tip',
+  amountMinor: number,
+): void {
+  const role = request.staffRole;
+  if ((kind === 'manual' || kind === 'tip') && role === 'waiter') {
+    throw new HttpError(403, 'FORBIDDEN', 'Only an admin can add that');
+  }
+  if (kind !== 'discount') return;
+  if (amountMinor >= 0) throw new HttpError(400, 'VALIDATION', 'A discount must be a negative amount');
+  const balance = ctx.ledger.balance(tabId);
+  if (balance + amountMinor < 0) {
+    throw new HttpError(400, 'VALIDATION', 'A discount cannot take the tab below zero');
+  }
+  if (role !== 'waiter') return;
+  const pct = ctx.settings.get('waiter_max_discount_pct');
+  const rows = ctx.db
+    .prepare('SELECT kind, amount_minor FROM charges WHERE tab_id = ? AND voided_at IS NULL')
+    .all(tabId) as { kind: string; amount_minor: number }[];
+  const gross = rows.filter((row) => row.amount_minor > 0).reduce((sum, row) => sum + row.amount_minor, 0);
+  const already = rows.filter((row) => row.kind === 'discount').reduce((sum, row) => sum + Math.abs(row.amount_minor), 0);
+  const cap = Math.floor((gross * pct) / 100);
+  if (Math.abs(amountMinor) + already > cap) {
+    throw new HttpError(403, 'FORBIDDEN', 'That discount is over the waiter cap');
+  }
+}
+
+function voidStaffCharge(ctx: HostContext, request: FastifyRequest, chargeId: number, reason: string): void {
+  const actor = ledgerActor(request);
+  const run = ctx.db.transaction(() => {
+    const row = ctx.db.prepare('SELECT * FROM charges WHERE id = ?').get(chargeId) as
+      | {
+          id: number;
+          kind: string;
+          user_id: string | null;
+          ref_type: string | null;
+          ref_id: string | null;
+          qty: number;
+          created_by: string | null;
+          voided_at: number | null;
+        }
+      | undefined;
+    if (!row) throw new HttpError(404, 'NOT_FOUND', 'Charge not found');
+    if (row.voided_at) throw new HttpError(409, 'CONFLICT', 'Charge is already void');
+    if (actor.type === 'waiter') {
+      if (row.created_by !== actor.id) throw new HttpError(403, 'FORBIDDEN', 'You can only void your own entries');
+      if (row.ref_type === 'order' && row.ref_id) {
+        const order = ctx.db.prepare('SELECT status FROM orders WHERE id = ?').get(Number(row.ref_id)) as
+          | { status: string }
+          | undefined;
+        if (order?.status === 'served') throw new HttpError(403, 'FORBIDDEN', 'You can only void your own entries');
+      }
+    } else if (actor.type !== 'admin' && actor.type !== 'owner') {
+      throw new HttpError(403, 'FORBIDDEN', 'You cannot void that');
+    }
+    ctx.ledger.voidCharge(chargeId, actor, reason);
+    if (row.kind === 'tokens' && row.user_id) {
+      const party = currentParty(ctx.db);
+      let tokens = row.qty;
+      if (row.ref_type === 'token_purchase' && row.ref_id) {
+        const purchase = ctx.db.prepare('SELECT tokens FROM token_purchases WHERE id = ?').get(Number(row.ref_id)) as
+          | { tokens: number }
+          | undefined;
+        if (purchase) tokens = purchase.tokens;
+      }
+      if (party) {
+        const balance = ctx.ledger.tokenBalance(party.id, row.user_id);
+        const delta = -Math.min(balance, tokens);
+        if (delta < 0) {
+          ctx.ledger.tokenDelta({
+            partyId: party.id,
+            userId: row.user_id,
+            delta,
+            reason: 'refund',
+            refType: 'charge',
+            refId: String(chargeId),
+            note: reason,
+            actor,
+          });
+        }
+      }
+    }
+  });
+  run();
 }

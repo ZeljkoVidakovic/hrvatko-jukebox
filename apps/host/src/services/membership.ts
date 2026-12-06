@@ -151,6 +151,7 @@ export class MembershipService {
         )
         .run(now, actor.staffId, party.id, userId);
       this.hub.send(userId, { type: 'membership.updated', status: 'approved' });
+      this.hub.notifyMembership(userId, 'approved');
     } else if (action === 'deny') {
       this.db
         .prepare(
@@ -159,6 +160,7 @@ export class MembershipService {
         )
         .run(now, actor.staffId, reason ?? null, party.id, userId);
       this.hub.send(userId, { type: 'membership.updated', status: 'denied', reason });
+      this.hub.notifyMembership(userId, 'denied');
     } else {
       this.db
         .prepare(
@@ -167,6 +169,7 @@ export class MembershipService {
         .run(now, actor.staffId, reason ?? null, party.id, userId);
       if (this.settings.get('kick_removes_queue')) this.queue.clearUserQueue(userId);
       this.hub.send(userId, { type: 'membership.updated', status: 'kicked', reason });
+      this.hub.notifyMembership(userId, 'kicked');
     }
     this.audit.write(actor.staffId, `member.${action}`, { userId, reason }, { actorType: 'staff', actorId: actor.staffId });
     this.hub.broadcast({ type: 'members.updated' }, 'staff');
@@ -204,6 +207,7 @@ export class MembershipService {
     }
     this.queue.clearUserQueue(userId);
     this.hub.send(userId, { type: 'membership.updated', status: 'banned', reason });
+    this.hub.notifyMembership(userId, 'banned');
     this.audit.write(actor.staffId, 'member.ban', { userId, reason, until: bannedUntil }, { actorType: 'staff', actorId: actor.staffId });
   }
 

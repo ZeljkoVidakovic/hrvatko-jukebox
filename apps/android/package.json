@@ -1,10 +1,10 @@
 {
   "name": "@hrvatko-jukebox/android",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "sync": "cap sync android",
-    "debug": "cd android && ./gradlew assembleDebug"
+    "debug": "node ../../scripts/android-gradle.mjs assembleDebug"
   },
   "dependencies": {
     "@capacitor-mlkit/barcode-scanning": "8.2.2",

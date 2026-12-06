@@ -8,10 +8,25 @@ export interface LiveClient {
   userId: string | null;
   restricted: boolean;
   tableSessionId: number | null;
+  tv?: boolean;
 }
+
+const TV_TYPES = new Set([
+  'ready',
+  'state.snapshot',
+  'queue.updated',
+  'playback.tick',
+  'player.mode',
+  'radio.nowPlaying',
+  'settings.updated',
+  'library.updated',
+  'sponsors.updated',
+  'announcement.updated',
+]);
 
 export class LiveHub {
   clients = new Set<LiveClient>();
+  onApproved: ((client: LiveClient) => void) | null = null;
 
   add(client: LiveClient): void {
     this.clients.add(client);
@@ -24,10 +39,24 @@ export class LiveHub {
   broadcast(message: ServerMessage, audience: 'all' | 'admin' | 'staff' = 'all'): void {
     const data = JSON.stringify(message);
     for (const client of this.clients) {
+      if (client.tv && !TV_TYPES.has(message.type)) continue;
       if (client.restricted && message.type !== 'membership.updated') continue;
-      if (audience === 'admin' && !client.isAdmin) continue;
+      if (audience === 'admin' && !client.isAdmin && !client.tv) continue;
       if (audience === 'staff' && !client.isStaff && !client.isAdmin) continue;
       if (client.socket.readyState === 1) client.socket.send(data);
+    }
+  }
+
+  /** Close or un-restrict sockets after approve, kick, or ban. */
+  notifyMembership(userId: string, status: string): void {
+    for (const client of [...this.clients]) {
+      if (client.userId !== userId || client.isStaff) continue;
+      if (status === 'kicked' || status === 'banned' || status === 'denied') {
+        client.socket.close(4001, status);
+        continue;
+      }
+      client.restricted = status !== 'approved';
+      if (!client.restricted) this.onApproved?.(client);
     }
   }
 

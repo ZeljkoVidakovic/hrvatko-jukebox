@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { helloResponseSchema } from '@hrvatko-jukebox/shared';
@@ -9,6 +10,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { createContext, helloFrom, type BuildOptions, type HostContext } from '../context.js';
 import { certificateHosts, ensureCertificate } from '../https-cert.js';
 import { acquireInstanceLock } from '../instance-lock.js';
+import { resolvePaths } from '../paths.js';
 import { choosePort } from '../listen.js';
 import { startTray, type TrayController } from '../tray.js';
 import { errorBody } from './errors.js';
@@ -23,6 +25,7 @@ import { registerV2Routes } from './routes/v2.js';
 import { registerOutputRoutes } from './routes/output.js';
 import { registerPlayerRoutes } from './routes/player.js';
 import { registerQueueRoutes } from './routes/queue.js';
+import { registerTvRoutes } from './routes/tv.js';
 import { registerWebsocket } from './ws.js';
 
 declare module 'fastify' {
@@ -35,6 +38,7 @@ export type { BuildOptions };
 
 export async function buildServer(options: BuildOptions & { serveHttps?: boolean } = {}): Promise<FastifyInstance> {
   const ctx = createContext(options);
+  if (!runningFromBuild() && !process.env.VITEST && !ctx.paths.webDist) ctx.net.useWebPort(5173);
   await ctx.player.start();
   await ctx.output.restore();
   ctx.output.start();
@@ -43,7 +47,26 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
   const app = Fastify({ logger: false, bodyLimit: 6 * 1024 * 1024, ...(https ? { https } : {}) });
   await app.register(cors, {
     origin: ['capacitor://localhost', 'http://localhost', 'https://localhost'],
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['content-type', 'authorization', 'x-admin-token', 'x-user-token', 'idempotency-key'],
+  });
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        connectSrc: ["'self'", 'ws:', 'wss:', 'http:', 'https:'],
+        mediaSrc: ["'self'", 'blob:'],
+        fontSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
   });
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
@@ -84,6 +107,7 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
   await registerWebsocket(app, ctx);
   registerBridgeRoutes(app, ctx);
   registerRadioRoutes(app, ctx);
+  registerTvRoutes(app, ctx);
 
   app.addHook('onClose', async () => {
     ctx.radio.close();
@@ -94,7 +118,7 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
     ctx.db.close();
   });
 
-  if (runningFromBuild() && ctx.paths.webDist) {
+  if (ctx.paths.webDist && (runningFromBuild() || !process.env.VITEST)) {
     const root = ctx.paths.webDist;
     await app.register(fastifyStatic, { root });
     app.setNotFoundHandler((request, reply) => {
@@ -120,13 +144,20 @@ async function httpsCredentials(ctx: HostContext): Promise<{ key: Buffer; cert: 
 }
 
 export async function start(): Promise<void> {
-  const app = await buildServer({ serveHttps: true });
-  const { config, settings, log, paths, net } = app.ctx;
-  const lock = acquireInstanceLock(paths.dataDir);
+  const early = resolvePaths();
+  const lock = acquireInstanceLock(early.dataDir);
   if (!lock.ok) {
-    log.error(`Hrvatko Jukebox is already running (pid ${lock.pid})`);
+    console.error(`Hrvatko Jukebox is already running (pid ${lock.pid})`);
     process.exit(1);
   }
+  let app: FastifyInstance;
+  try {
+    app = await buildServer({ serveHttps: true, dataDir: early.dataDir });
+  } catch (error) {
+    lock.release();
+    throw error;
+  }
+  const { config, settings, log, paths, net } = app.ctx;
 
   const explicit = Boolean(process.env.HJ_PORT || process.env.PORT);
   const saved = settings.get('listen_port');
@@ -189,6 +220,11 @@ export async function start(): Promise<void> {
     });
   } catch (error) {
     fs.rmSync(urlFile, { force: true });
+    try {
+      await app.close();
+    } catch (closeError) {
+      log.error('shutdown after listen failure', closeError);
+    }
     lock.release();
     throw error;
   }

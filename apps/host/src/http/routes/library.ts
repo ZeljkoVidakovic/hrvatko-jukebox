@@ -18,6 +18,17 @@ function guestScope(ctx: HostContext, request: { isAdmin: boolean; staffId: stri
 }
 
 export function registerLibraryRoutes(app: FastifyInstance, ctx: HostContext): void {
+  app.get('/api/library/duplicates', { config: { auth: 'user' } }, async (request) => {
+    const query = z
+      .object({
+        title: z.string().optional(),
+        artist: z.string().optional(),
+        sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
+      })
+      .parse(request.query);
+    return ctx.library.duplicates(query);
+  });
+
   app.get('/api/library/search', { config: { auth: 'user' } }, async (request) => {
     const query = searchQuerySchema.parse(request.query);
     const result = ctx.library.search(query.q, query.limit, query.offset, guestScope(ctx, request));

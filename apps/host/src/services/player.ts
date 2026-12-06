@@ -27,6 +27,10 @@ export class PlayerService {
   private clockAnchor = 0;
   private clockPosition = 0;
   private respawnTimer: NodeJS.Timeout | null = null;
+  private stopped = false;
+  private recovering = false;
+  private crashCount = 0;
+  private backoffMs = 500;
   private playlistLength = 0;
   private prefetchedId: number | null = null;
   private autoplayBurst = 0;
@@ -100,6 +104,7 @@ export class PlayerService {
   async start(): Promise<void> {
     if (this.opts.disabled || this.started) return;
     this.started = true;
+    this.stopped = false;
     fs.mkdirSync(path.dirname(this.opts.logFile), { recursive: true });
     await this.spawn();
     const playing = this.queue?.current();
@@ -113,7 +118,22 @@ export class PlayerService {
     this.tickTimer = setInterval(() => this.broadcastTick(), 1000);
   }
 
+  private scheduleRecover(): void {
+    if (this.stopped || this.respawnTimer) return;
+    const delay = this.backoffMs;
+    this.backoffMs = Math.min(10_000, Math.max(500, this.backoffMs * 2));
+    this.respawnTimer = setTimeout(() => {
+      this.respawnTimer = null;
+      void this.recover();
+    }, delay);
+  }
+
   private async spawn(): Promise<void> {
+    if (this.stopped) return;
+    const previous = this.mpv;
+    this.mpv = null;
+    this.available = false;
+    if (previous) await previous.stop();
     const mpv = new MpvIpc(
       this.opts.ipcPath,
       this.log,
@@ -125,33 +145,63 @@ export class PlayerService {
     const ok = await mpv.start();
     this.mpv = mpv;
     this.available = ok;
-    if (!ok) return;
     mpv.events.addEventListener('message', (event) => {
       const detail = (event as CustomEvent<MpvEvent>).detail;
       void this.onMessage(detail);
     });
     mpv.events.addEventListener('exit', () => {
       this.available = false;
-      if (this.respawnTimer) return;
-      this.respawnTimer = setTimeout(() => {
-        this.respawnTimer = null;
-        void this.recover();
-      }, 400);
+      if (this.mpv === mpv) this.scheduleRecover();
     });
+    if (!ok) this.scheduleRecover();
   }
 
   private async recover(): Promise<void> {
+    if (this.stopped || this.recovering) return;
+    this.recovering = true;
     this.log.warn('player exited; restarting');
-    await this.spawn();
-    if (this.currentItemId != null) await this.loadItem(this.currentItemId, this.positionMs);
+    try {
+      const item = this.currentItemId;
+      const position = this.positionMs;
+      await this.spawn();
+      if (!this.available || this.stopped) return;
+      if (item == null) {
+        this.backoffMs = 500;
+        return;
+      }
+      const resumed = await this.loadItem(item, position, true);
+      if (resumed) {
+        this.crashCount = 0;
+        this.backoffMs = 500;
+        return;
+      }
+      this.crashCount += 1;
+      if (this.crashCount > 4) {
+        this.log.warn('giving up on a song after repeated player crashes', { item });
+        this.queue?.markPlayed(item, false, 'error');
+        this.currentItemId = null;
+        this.crashCount = 0;
+        this.backoffMs = 500;
+        const next = this.queue?.nextQueuedId();
+        if (next) await this.playItem(next);
+        else await this.idle();
+        return;
+      }
+      this.scheduleRecover();
+    } finally {
+      this.recovering = false;
+    }
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
     if (this.tickTimer) clearInterval(this.tickTimer);
     if (this.clientTimer) clearTimeout(this.clientTimer);
     if (this.respawnTimer) clearTimeout(this.respawnTimer);
+    this.respawnTimer = null;
     await this.mpv?.stop();
     this.mpv = null;
+    this.available = false;
   }
 
   pid(): number | null {
@@ -227,11 +277,12 @@ export class PlayerService {
     this.broadcastTick();
   }
 
-  private async loadItem(itemId: number, startMs: number): Promise<void> {
+  private async loadItem(itemId: number, startMs: number, resuming = false): Promise<boolean> {
     const row = this.queue?.byId(itemId);
-    if (!row || !this.queue) return;
+    if (!row || !this.queue) return false;
     const resolved = this.queue.trackFile(itemId);
     if (!resolved || !fs.existsSync(resolved.file)) {
+      if (resuming) return false;
       this.queue.markMissing(row.track_id);
       this.queue.markPlayed(itemId, false, 'error');
       this.currentItemId = null;
@@ -240,31 +291,34 @@ export class PlayerService {
       const next = this.queue.nextQueuedId();
       if (next) await this.playItem(next);
       else await this.idle();
-      return;
+      return false;
     }
     this.durationMs = resolved.durationMs;
     if (this.settings.get('output_mode') === 'clients') {
       this.fileLoaded = true;
       this.paused = false;
       this.armClientClock();
-      return;
+      return true;
     }
-    if (!this.available || !this.mpv) return;
+    if (!this.available || !this.mpv) return false;
     this.expectingStop = this.fileLoaded;
     try {
-      await this.mpv.command(['loadfile', resolved.file, 'replace']);
+      const start = startMs > 500 ? `start=${(startMs / 1000).toFixed(3)}` : 'start=0';
+      await this.mpv.command(['loadfile', resolved.file, 'replace', start]);
       this.fileLoaded = true;
       this.playlistLength = 1;
       this.prefetchedId = null;
-      if (startMs > 500) await this.mpv.command(['seek', startMs / 1000, 'absolute']);
       await this.syncPrefetch();
+      return true;
     } catch (error) {
       this.log.warn('loadfile failed', error);
       this.fileLoaded = false;
+      if (resuming || !this.available) return false;
       this.queue.markPlayed(itemId, false, 'error');
       this.currentItemId = null;
       const next = this.queue.nextQueuedId();
       if (next) await this.playItem(next);
+      return false;
     }
   }
 
@@ -445,6 +499,10 @@ export class PlayerService {
         return;
       }
       if (message.reason === 'quit') return;
+      if (message.reason === 'error' && !this.available) {
+        this.scheduleRecover();
+        return;
+      }
       const itemId = this.currentItemId;
       if (itemId == null || !this.queue) return;
       if (

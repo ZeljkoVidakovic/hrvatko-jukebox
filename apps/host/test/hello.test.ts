@@ -20,7 +20,7 @@ describe('GET /api/hello', () => {
     const body = res.json();
     expect(body.name).toBe('Hrvatko Jukebox');
     expect(body.version).toMatch(/^\d+\.\d+\.\d+/);
-    expect(body.partyMode).toBe('personal');
+    expect(body.partyMode).toBe('party');
     expect(body.joinLocked).toBe(false);
     expect(body.setupRequired).toBe(true);
     expect(body.hostId).toMatch(

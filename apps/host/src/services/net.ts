@@ -36,10 +36,17 @@ export function listLanCandidates(): LanCandidate[] {
 }
 
 export class NetService {
+  private webPort: number | null = null;
+
   constructor(
     private readonly settings: SettingsService,
     private port: number,
   ) {}
+
+  /** Dev-only: the Vite origin serves the UI when the host has no built web bundle. */
+  useWebPort(port: number | null): void {
+    this.webPort = port;
+  }
 
   setPort(port: number): void {
     this.port = port;
@@ -60,7 +67,7 @@ export class NetService {
     const ip = this.chosenIp();
     const params = new URLSearchParams({ t: joinToken, h: hostId });
     const scheme = this.settings.get('https_enabled') ? 'https' : 'http';
-    return `${scheme}://${ip}:${this.port}/join?${params.toString()}`;
+    return `${scheme}://${ip}:${this.webPort ?? this.port}/join?${params.toString()}`;
   }
 
   async qr(joinToken: string, hostId: string): Promise<{ url: string; svg: string; candidates: LanCandidate[]; chosen: string }> {

@@ -103,6 +103,22 @@ function arm(file: string): void {
     if (!current) return;
     finishNatural();
   }, remain);
+  const crashAfter = Number(process.env.FAKE_MPV_CRASH_AFTER_MS || '0');
+  const crashFlag = process.env.FAKE_MPV_CRASH_FLAG;
+  if (crashAfter > 0) {
+    setTimeout(() => {
+      if (!current) return;
+      if (crashFlag && fs.existsSync(crashFlag)) return;
+      if (crashFlag) {
+        try {
+          fs.writeFileSync(crashFlag, '1');
+        } catch {
+          /* the next process still plays */
+        }
+      }
+      process.exit(1);
+    }, crashAfter);
+  }
 }
 
 function playAt(index: number): void {
@@ -150,6 +166,8 @@ function handle(message: { command?: unknown[]; request_id?: number }): void {
     stopTimers();
     playlist = [file];
     timePos = 0;
+    const start = /^start=(\d+(?:\.\d+)?)$/.exec(String(command[3] ?? ''));
+    if (start) timePos = Number(start[1]);
     reply(id, null);
     playAt(0);
     return;

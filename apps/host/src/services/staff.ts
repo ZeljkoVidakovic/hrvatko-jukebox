@@ -2,6 +2,7 @@ import { ADMIN_SESSION_MS } from '@hrvatko-jukebox/shared';
 import type { DB } from '../db/index.js';
 import { HttpError } from '../http/errors.js';
 import { hashPassword, newSecret, sha256, verifyPassword } from '../util/hash.js';
+import { isLoopback } from '../util/ip.js';
 import { RateLimit } from '../util/rate-limit.js';
 import type { AuditLog } from './audit.js';
 import type { StaffRole } from './permissions.js';
@@ -94,25 +95,34 @@ export class StaffService {
     userAgent: string | undefined,
     deviceLabel: string | undefined,
   ): { token: string; staff: { id: string; name: string; role: StaffRole }; expiresAt: number } {
-    const local = this.ipLimits.allow(`staff-login:${ip}`, 5, LOCK_MS);
-    if (!local.ok) {
-      throw new HttpError(429, 'RATE_LIMITED', 'Too many login attempts', { retryAfterSec: local.retryAfterSec });
+    const loopback = isLoopback(ip);
+    if (!loopback) {
+      const local = this.ipLimits.status(`staff-login:${ip}`, 5, LOCK_MS);
+      if (!local.ok) {
+        throw new HttpError(429, 'RATE_LIMITED', 'Too many login attempts', { retryAfterSec: local.retryAfterSec });
+      }
     }
     const staff = this.byId(staffId);
     if (!staff || staff.active !== 1) throw new HttpError(401, 'UNAUTHORIZED', 'Unknown staff account');
-    if (staff.locked_until && staff.locked_until > Date.now()) {
+    if (staff.role !== 'owner' && staff.locked_until && staff.locked_until > Date.now()) {
       throw new HttpError(429, 'RATE_LIMITED', 'This account is locked', {
         retryAfterSec: Math.ceil((staff.locked_until - Date.now()) / 1000),
       });
     }
     if (!verifyPassword(secret, staff.secret_hash)) {
-      const fails = staff.failed_attempts + 1;
-      const locked = fails >= 5 ? Date.now() + LOCK_MS : null;
-      this.db
-        .prepare('UPDATE staff SET failed_attempts = ?, locked_until = ? WHERE id = ?')
-        .run(locked ? 0 : fails, locked, staff.id);
+      if (!loopback) this.ipLimits.fail(`staff-login:${ip}`, LOCK_MS);
+      if (staff.role !== 'owner') {
+        const fails = staff.failed_attempts + 1;
+        const locked = fails >= 5 ? Date.now() + LOCK_MS : null;
+        this.db
+          .prepare('UPDATE staff SET failed_attempts = ?, locked_until = ? WHERE id = ?')
+          .run(locked ? 0 : fails, locked, staff.id);
+      }
       this.audit.write(ip, 'staff.login_failed', { staffId }, { actorType: 'staff', actorId: staffId });
       throw new HttpError(401, 'UNAUTHORIZED', 'Wrong PIN or password');
+    }
+    if ((staff.role === 'admin' || staff.role === 'owner') && !loopback && !this.adminLanAllowed()) {
+      throw new HttpError(403, 'FORBIDDEN', 'Admin sign-in is only allowed on this computer');
     }
     const secretToken = newSecret();
     const now = Date.now();
@@ -132,6 +142,14 @@ export class StaffService {
       staff: { id: staff.id, name: staff.display_name, role: staff.role },
       expiresAt,
     };
+  }
+
+  private adminLanAllowed(): boolean {
+    const row = this.db.prepare(`SELECT value FROM settings WHERE key = 'admin_lan_access'`).get() as
+      | { value: string }
+      | undefined;
+    if (!row) return true;
+    return JSON.parse(row.value) !== false;
   }
 
   logout(token: string | undefined): void {
