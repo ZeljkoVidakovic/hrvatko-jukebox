@@ -18,5 +18,14 @@
   "https": "HTTPS",
   "autoplay": "Automatski sviraj kad je red prazan",
   "partyMode": "Način",
-  "upNext": "Slijedi"
+  "upNext": "Slijedi",
+  "signUp": "Registracija",
+  "logIn": "Prijava",
+  "username": "Korisničko ime",
+  "pin": "PIN od 6 znamenki",
+  "pinAgain": "PIN ponovno",
+  "forgotPin": "Zaboravljen PIN? Neka ga admin resetira.",
+  "logOut": "Odjava",
+  "haveAccount": "Već imam račun",
+  "newHere": "Novi sam"
 }

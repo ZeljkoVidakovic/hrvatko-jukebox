@@ -156,6 +156,19 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
     return { ok: true };
   });
 
+  app.get('/api/admin/users/:id/history', { config: { auth: 'admin' } }, async (request) => {
+    const params = z.object({ id: z.string().min(1) }).parse(request.params);
+    return ctx.auth.userHistory(params.id);
+  });
+
+  app.post('/api/admin/users/:id/pin', { config: { auth: 'admin' } }, async (request) => {
+    const params = z.object({ id: z.string().min(1) }).parse(request.params);
+    const body = z.object({ pin: z.string().regex(/^\d{6}$/) }).parse(request.body);
+    ctx.auth.setGuestPin(params.id, body.pin);
+    ctx.audit.write('admin', 'user.pin_reset', { id: params.id });
+    return { ok: true };
+  });
+
   app.post('/api/admin/users/:id/rename', { config: { auth: 'admin' } }, async (request) => {
     const params = z.object({ id: z.string().min(1) }).parse(request.params);
     const body = renameUserSchema.parse(request.body);

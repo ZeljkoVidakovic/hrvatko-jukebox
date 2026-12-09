@@ -18,5 +18,14 @@
   "https": "HTTPS",
   "autoplay": "Autoplay when empty",
   "partyMode": "Mode",
-  "upNext": "Up next"
+  "upNext": "Up next",
+  "signUp": "Sign up",
+  "logIn": "Log in",
+  "username": "Username",
+  "pin": "6-digit PIN",
+  "pinAgain": "PIN again",
+  "forgotPin": "Forgot your PIN? Ask the admin to reset it.",
+  "logOut": "Log out",
+  "haveAccount": "I already have an account",
+  "newHere": "I'm new"
 }

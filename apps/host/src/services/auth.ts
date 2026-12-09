@@ -4,6 +4,7 @@ import { HttpError } from '../http/errors.js';
 import { LOGIN_FAILS_PER_IP } from '@hrvatko-jukebox/shared';
 import { hashPassword, newSecret, sha256, verifyPassword } from '../util/hash.js';
 import { isLoopback } from '../util/ip.js';
+import { RateLimit } from '../util/rate-limit.js';
 import type { AuditLog } from './audit.js';
 import type { SettingsService } from './settings.js';
 
@@ -16,8 +17,25 @@ export interface UserRow {
   banned: number;
 }
 
+const USERNAME = /^[\p{L}\p{N}_.-]{2,24}$/u;
+
+export function normalUsername(input: string): string {
+  const name = input.normalize('NFC').trim();
+  if (!USERNAME.test(name) || name.toLocaleLowerCase('hr') === 'host') {
+    throw new HttpError(400, 'VALIDATION', 'Username must be 2–24 letters or numbers');
+  }
+  return name;
+}
+
+export function assertGuestPin(pin: string): void {
+  if (!/^\d{6}$/.test(pin) || /^(\d)\1{5}$/.test(pin) || pin === '123456' || pin === '654321') {
+    throw new HttpError(400, 'PIN_WEAK', 'PIN must be 6 digits and not obvious');
+  }
+}
+
 export class AuthService {
   private readonly penalties = new Map<string, { fails: number; until: number }>();
+  private readonly pinLimits = new RateLimit();
 
   constructor(
     private readonly db: DB,
@@ -139,6 +157,112 @@ export class AuthService {
     if (Date.now() - row.created_at > USER_TOKEN_MS) return null;
     this.db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(Date.now(), row.id);
     return row;
+  }
+
+  signup(joinToken: string, username: string, pin: string, ip: string | undefined, userAgent: string | undefined): {
+    userToken: string;
+    user: { id: string; nickname: string; username: string };
+  } {
+    if (this.settings.get('join_locked')) throw new HttpError(403, 'JOIN_LOCKED', 'Joining is locked');
+    const party = this.db
+      .prepare(`SELECT id FROM parties WHERE status = 'active' AND join_token = ?`)
+      .get(joinToken) as { id: string } | undefined;
+    if (!party) throw new HttpError(403, 'INVALID_TOKEN', 'That join link is not valid');
+    const name = normalUsername(username);
+    assertGuestPin(pin);
+    const taken = this.db
+      .prepare(`SELECT id FROM users WHERE username = ? COLLATE NOCASE`)
+      .get(name) as { id: string } | undefined;
+    if (taken) throw new HttpError(409, 'CONFLICT', 'That username is taken');
+    const secret = newSecret();
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO users(id, nickname, username, pin_hash, token_hash, created_at, last_seen_at, user_agent, last_ip)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, name, name, hashPassword(pin), secret.hash, now, now, userAgent ?? null, ip ?? null);
+    return { userToken: secret.token, user: { id, nickname: name, username: name } };
+  }
+
+  loginGuest(username: string, pin: string, ip: string): { userToken: string; user: { id: string; nickname: string; username: string } } {
+    const name = username.normalize('NFC').trim();
+    const key = `pin:${name.toLocaleLowerCase('hr')}`;
+    const ipKey = `pin-ip:${ip}`;
+    const byName = this.pinLimits.status(key, 5, 5 * 60 * 1000);
+    const byIp = this.pinLimits.status(ipKey, 20, 5 * 60 * 1000);
+    if (!byName.ok || !byIp.ok) {
+      throw new HttpError(429, 'RATE_LIMITED', 'Too many PIN attempts', {
+        retryAfterSec: Math.max(byName.retryAfterSec, byIp.retryAfterSec),
+      });
+    }
+    const row = this.db.prepare(`SELECT * FROM users WHERE username = ? COLLATE NOCASE`).get(name) as
+      | (UserRow & { username: string | null; pin_hash: string | null })
+      | undefined;
+    if (!row?.pin_hash || !verifyPassword(pin, row.pin_hash)) {
+      this.pinLimits.fail(key, 5 * 60 * 1000);
+      this.pinLimits.fail(ipKey, 5 * 60 * 1000);
+      throw new HttpError(401, 'UNAUTHORIZED', 'Wrong username or PIN');
+    }
+    const secret = newSecret();
+    this.db.prepare('UPDATE users SET token_hash = ?, last_seen_at = ?, last_ip = ? WHERE id = ?').run(secret.hash, Date.now(), ip, row.id);
+    return { userToken: secret.token, user: { id: row.id, nickname: row.nickname, username: row.username ?? row.nickname } };
+  }
+
+  logoutUser(token: string | undefined): void {
+    if (!token) return;
+    this.db.prepare('UPDATE users SET token_hash = ? WHERE token_hash = ?').run(sha256(crypto.randomUUID()), sha256(token));
+  }
+
+  setGuestPin(userId: string, pin: string): void {
+    assertGuestPin(pin);
+    const row = this.db.prepare('SELECT id FROM users WHERE id = ?').get(userId);
+    if (!row) throw new HttpError(404, 'NOT_FOUND', 'Guest not found');
+    this.db.prepare('UPDATE users SET pin_hash = ? WHERE id = ?').run(hashPassword(pin), userId);
+  }
+
+  userHistory(userId: string): {
+    user: { id: string; nickname: string; username: string | null };
+    folder: string | null;
+    uploads: { id: number; title: string }[];
+    queue: { id: number; title: string; status: string; addedAt: number }[];
+    orders: { id: number; status: string; totalMinor: number }[];
+    tabBalance: number;
+  } {
+    const user = this.db.prepare('SELECT id, nickname, username FROM users WHERE id = ?').get(userId) as
+      | { id: string; nickname: string; username: string | null }
+      | undefined;
+    if (!user) throw new HttpError(404, 'NOT_FOUND', 'Guest not found');
+    const folderRow = this.db.prepare('SELECT folder_name FROM upload_folders WHERE user_id = ?').get(userId) as
+      | { folder_name: string }
+      | undefined;
+    const uploads = this.db
+      .prepare(`SELECT id, title FROM tracks WHERE uploaded_by = ? AND missing = 0 ORDER BY id DESC LIMIT 50`)
+      .all(userId) as { id: number; title: string }[];
+    const queue = this.db
+      .prepare(
+        `SELECT q.id, q.status, q.added_at AS addedAt, t.title FROM queue_items q JOIN tracks t ON t.id = q.track_id
+         WHERE q.user_id = ? ORDER BY q.id DESC LIMIT 50`,
+      )
+      .all(userId) as { id: number; title: string; status: string; addedAt: number }[];
+    const orders = this.db
+      .prepare(`SELECT id, status, total_minor AS totalMinor FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 30`)
+      .all(userId) as { id: number; status: string; totalMinor: number }[];
+    const tab = this.db
+      .prepare(`SELECT id FROM tabs WHERE user_id = ? AND kind = 'person' ORDER BY id DESC LIMIT 1`)
+      .get(userId) as { id: number } | undefined;
+    let tabBalance = 0;
+    if (tab) {
+      const charges = this.db
+        .prepare(`SELECT coalesce(sum(amount_minor),0) AS n FROM charges WHERE tab_id = ? AND voided_at IS NULL`)
+        .get(tab.id) as { n: number };
+      const payments = this.db
+        .prepare(`SELECT coalesce(sum(amount_minor),0) AS n FROM payments WHERE tab_id = ? AND voided_at IS NULL`)
+        .get(tab.id) as { n: number };
+      tabBalance = charges.n - payments.n;
+    }
+    return { user, folder: folderRow?.folder_name ?? null, uploads, queue, orders, tabBalance };
   }
 
   changeNickname(userId: string, nickname: string): string {

@@ -90,6 +90,7 @@ export class PlayerService {
     if (playing) {
       this.currentItemId = playing.id;
       this.positionMs = playing.position_ms;
+      this.lastSaved = Date.now();
       this.paused = false;
       await this.loadItem(playing.id, playing.position_ms);
       this.queue?.publish();
@@ -111,6 +112,7 @@ export class PlayerService {
     if (playing) {
       this.currentItemId = playing.id;
       this.positionMs = playing.position_ms;
+      this.lastSaved = Date.now();
       await this.loadItem(playing.id, playing.position_ms);
     } else {
       await this.fillFromLibrary();
@@ -444,6 +446,7 @@ export class PlayerService {
 
   async seek(positionMs: number): Promise<void> {
     this.positionMs = positionMs;
+    this.lastSaved = Date.now();
     if (this.currentItemId != null) this.queue?.savePosition(this.currentItemId, positionMs);
     if (this.available) await this.mpv?.command(['seek', positionMs / 1000, 'absolute']);
     this.broadcastTick();
@@ -562,7 +565,10 @@ export class PlayerService {
       return;
     }
     if (message.event === 'property-change' && message.name === 'time-pos' && typeof message.data === 'number') {
-      this.positionMs = message.data * 1000;
+      const next = message.data * 1000;
+      // A fresh player reports 0 before the restored start position is applied.
+      if (next + 1000 < this.positionMs && Date.now() - this.lastSaved < 1500) return;
+      this.positionMs = next;
       const now = Date.now();
       if (this.currentItemId != null && now - this.lastSaved > 5000) {
         this.lastSaved = now;

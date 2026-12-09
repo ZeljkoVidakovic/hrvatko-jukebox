@@ -58,5 +58,11 @@
   "skipPrice": "Plaćeno preskakanje reda",
   "countries": "Države radija",
   "tv": "TV prikaz",
-  "venue": "Ime lokala"
+  "venue": "Ime lokala",
+  "resetPin": "Resetiraj PIN",
+  "history": "Povijest",
+  "newStaff": "Računi osoblja",
+  "role": "Uloga",
+  "disable": "Onemogući ili omogući",
+  "guestPin": "Novi PIN gosta"
 }

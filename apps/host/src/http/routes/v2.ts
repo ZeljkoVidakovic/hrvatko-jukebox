@@ -91,24 +91,24 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
       lastLoginAt: row.last_login_at,
     })),
   }));
-  app.post('/api/staff', { config: { auth: 'owner' } }, async (request, reply) => {
+  app.post('/api/staff', { config: { auth: 'admin' } }, async (request, reply) => {
     const body = staffCreateSchema.parse(request.body);
     const row = ctx.staff.create(
-      { staffId: request.staffId, role: 'owner' },
+      { staffId: request.staffId, role: request.staffRole ?? 'owner' },
       { displayName: body.displayName, role: body.role, secret: body.secret },
     );
     return reply.code(201).send({ id: row.id, displayName: row.display_name, role: row.role });
   });
-  app.patch('/api/staff/:id', { config: { auth: 'owner' } }, async (request) => {
+  app.patch('/api/staff/:id', { config: { auth: 'admin' } }, async (request) => {
     const { id } = request.params as { id: string };
     const body = staffPatchSchema.parse(request.body);
-    ctx.staff.patch({ staffId: request.staffId, role: 'owner' }, id, body);
+    ctx.staff.patch({ staffId: request.staffId, role: request.staffRole ?? 'owner' }, id, body);
     return { ok: true };
   });
-  app.post('/api/staff/:id/secret', { config: { auth: 'owner' } }, async (request) => {
+  app.post('/api/staff/:id/secret', { config: { auth: 'admin' } }, async (request) => {
     const { id } = request.params as { id: string };
     const body = z.object({ secret: z.string().min(4).max(200) }).parse(request.body);
-    ctx.staff.resetSecret({ staffId: request.staffId, role: 'owner' }, id, body.secret);
+    ctx.staff.resetSecret({ staffId: request.staffId, role: request.staffRole ?? 'owner' }, id, body.secret);
     return { ok: true };
   });
   app.get('/api/staff/sessions', { config: { auth: 'owner' } }, async () => ({ sessions: ctx.staff.sessions() }));

@@ -58,5 +58,11 @@
   "skipPrice": "Płatne przeskoczenie kolejki",
   "countries": "Kraje radia",
   "tv": "Ekran TV",
-  "venue": "Nazwa lokalu"
+  "venue": "Nazwa lokalu",
+  "resetPin": "Resetuj PIN",
+  "history": "Historia",
+  "newStaff": "Konta personelu",
+  "role": "Rola",
+  "disable": "Wyłącz lub włącz",
+  "guestPin": "Nowy PIN gościa"
 }

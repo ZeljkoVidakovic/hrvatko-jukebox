@@ -58,5 +58,11 @@
   "skipPrice": "Paid queue skip",
   "countries": "Radio countries",
   "tv": "TV display",
-  "venue": "Venue name"
+  "venue": "Venue name",
+  "resetPin": "Reset PIN",
+  "history": "History",
+  "newStaff": "Staff accounts",
+  "role": "Role",
+  "disable": "Disable or enable",
+  "guestPin": "New guest PIN"
 }

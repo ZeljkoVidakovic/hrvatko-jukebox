@@ -18,5 +18,14 @@
   "https": "HTTPS",
   "autoplay": "Lecture auto si la file est vide",
   "partyMode": "Mode",
-  "upNext": "À suivre"
+  "upNext": "À suivre",
+  "signUp": "Inscription",
+  "logIn": "Connexion",
+  "username": "Nom d'utilisateur",
+  "pin": "PIN à 6 chiffres",
+  "pinAgain": "PIN encore",
+  "forgotPin": "PIN oublié ? Demandez à l'admin de le réinitialiser.",
+  "logOut": "Déconnexion",
+  "haveAccount": "J'ai déjà un compte",
+  "newHere": "Je suis nouveau"
 }

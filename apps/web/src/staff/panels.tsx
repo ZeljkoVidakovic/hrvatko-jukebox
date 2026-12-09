@@ -10,40 +10,117 @@ function errText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+type GuestHistory = {
+  user: { id: string; nickname: string; username: string | null };
+  folder: string | null;
+  uploads: { id: number; title: string }[];
+  queue: { id: number; title: string; status: string }[];
+  orders: { id: number; status: string; totalMinor: number }[];
+  tabBalance: number;
+};
+
 export function MembersPanel() {
   const { t } = useI18n();
+  const [open, setOpen] = useState<string | null>(null);
+  const [pin, setPin] = useState('246810');
   const query = useQuery({
     queryKey: ['members', 'all'],
     queryFn: () => staffApi<{ members: { id: string; nickname: string; status: string }[] }>('/api/members'),
   });
+  const history = useQuery({
+    queryKey: ['guest-history', open],
+    enabled: Boolean(open),
+    queryFn: () => staffApi<GuestHistory>(`/api/admin/users/${open}/history`),
+  });
   const rows = query.data?.members ?? [];
   if (rows.length === 0) return <p>{t('staff.empty')}</p>;
   return (
-    <ul className="flex flex-col gap-2">
-      {rows.map((row) => (
-        <li key={row.id} className="flex items-center justify-between gap-3 rounded-xl bg-stone-900 px-3 py-2">
-          <span>
-            {row.nickname} <span className="text-xs text-stone-400">{row.status}</span>
-          </span>
-          <span className="flex gap-2">
-            <Button
-              tone="quiet"
-              type="button"
-              onClick={() => void staffApi(`/api/members/${row.id}/kick`, { method: 'POST', body: JSON.stringify({ reason: 'kick' }) }).then(() => query.refetch())}
-            >
-              {t('staff.kick')}
-            </Button>
-            <Button
-              tone="quiet"
-              type="button"
-              onClick={() => void staffApi(`/api/members/${row.id}/ban`, { method: 'POST', body: JSON.stringify({ reason: 'ban' }) }).then(() => query.refetch())}
-            >
-              {t('staff.ban')}
-            </Button>
-          </span>
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-3">
+      <ul className="flex flex-col gap-2">
+        {rows.map((row) => (
+          <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-stone-900 px-3 py-2">
+            <span>
+              {row.nickname} <span className="text-xs text-stone-400">{row.status}</span>
+            </span>
+            <span className="flex flex-wrap gap-2">
+              <Button tone="quiet" type="button" onClick={() => setOpen(row.id)}>
+                {t('staff.history')}
+              </Button>
+              <Button
+                tone="quiet"
+                type="button"
+                onClick={() =>
+                  void staffApi(`/api/admin/users/${row.id}/pin`, { method: 'POST', body: JSON.stringify({ pin }) })
+                    .then(() => toast.success(t('staff.resetPin')))
+                    .catch((error: unknown) => toast.error(errText(error, t('staff.resetPin'))))
+                }
+              >
+                {t('staff.resetPin')}
+              </Button>
+              <Button
+                tone="quiet"
+                type="button"
+                onClick={() => void staffApi(`/api/members/${row.id}/kick`, { method: 'POST', body: JSON.stringify({ reason: 'kick' }) }).then(() => query.refetch())}
+              >
+                {t('staff.kick')}
+              </Button>
+              <Button
+                tone="quiet"
+                type="button"
+                onClick={() => void staffApi(`/api/members/${row.id}/ban`, { method: 'POST', body: JSON.stringify({ reason: 'ban' }) }).then(() => query.refetch())}
+              >
+                {t('staff.ban')}
+              </Button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <label className="flex items-center gap-2 text-sm">
+        {t('staff.guestPin')}
+        <input className="min-h-12 w-32 rounded-xl bg-stone-900 px-3" inputMode="numeric" maxLength={6} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} />
+      </label>
+      {history.data ? (
+        <section className="rounded-xl bg-stone-900 p-3 text-sm">
+          <p>
+            {history.data.user.username ?? history.data.user.nickname}
+            {history.data.folder ? ` · ${history.data.folder}` : ''}
+          </p>
+          <p>
+            {t('staff.orders')}: <Money minor={history.data.tabBalance} currency="EUR" />
+          </p>
+          <ul>
+            {history.data.uploads.map((item) => (
+              <li key={item.id} className="flex justify-between gap-2">
+                <span>{item.title}</span>
+                <Button
+                  tone="quiet"
+                  type="button"
+                  onClick={() => void staffApi(`/api/admin/uploads/${item.id}`, { method: 'DELETE' }).then(() => history.refetch())}
+                >
+                  {t('jukebox.remove')}
+                </Button>
+              </li>
+            ))}
+            {history.data.queue.map((item) => (
+              <li key={item.id} className="flex justify-between gap-2">
+                <span>
+                  {item.title} · {item.status}
+                </span>
+                {item.status === 'queued' ? (
+                  <Button
+                    tone="quiet"
+                    type="button"
+                    onClick={() => void staffApi(`/api/admin/queue/${item.id}`, { method: 'DELETE' }).then(() => history.refetch())}
+                  >
+                    {t('jukebox.remove')}
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
   );
 }
 
@@ -691,6 +768,78 @@ export function SettingsPanel() {
         </Button>
         {tv.data?.qrSvg ? <div className="mt-3 w-40 bg-white p-2" dangerouslySetInnerHTML={{ __html: tv.data.qrSvg }} /> : null}
       </div>
+      <StaffAccounts />
+    </section>
+  );
+}
+
+function StaffAccounts() {
+  const { t } = useI18n();
+  const [name, setName] = useState('');
+  const [pin, setPin] = useState('');
+  const [role, setRole] = useState<'waiter' | 'admin'>('waiter');
+  const list = useQuery({
+    queryKey: ['staff-accounts'],
+    queryFn: () => staffApi<{ staff: { id: string; displayName: string; role: string; active: boolean }[] }>('/api/staff'),
+  });
+  return (
+    <section className="flex flex-col gap-3 rounded-xl bg-stone-900 p-3">
+      <h2 className="text-lg">{t('staff.newStaff')}</h2>
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void staffApi('/api/staff', { method: 'POST', body: JSON.stringify({ displayName: name, role, secret: pin }) })
+            .then(() => {
+              setName('');
+              setPin('');
+              toast.success(t('staff.create'));
+              return list.refetch();
+            })
+            .catch((error: unknown) => toast.error(errText(error, t('staff.newStaff'))));
+        }}
+      >
+        <input className="min-h-12 rounded-xl bg-stone-950 px-3" placeholder={t('staff.name')} value={name} onChange={(event) => setName(event.target.value)} required />
+        <input className="min-h-12 rounded-xl bg-stone-950 px-3" inputMode="numeric" placeholder={t('staff.pin')} value={pin} onChange={(event) => setPin(event.target.value)} required />
+        <select className="min-h-12 rounded-xl bg-stone-950 px-3" aria-label={t('staff.role')} value={role} onChange={(event) => setRole(event.target.value as 'waiter' | 'admin')}>
+          <option value="waiter">{t('staff.floor')}</option>
+          <option value="admin">{t('admin')}</option>
+        </select>
+        <Button type="submit">{t('staff.create')}</Button>
+      </form>
+      <ul className="flex flex-col gap-2">
+        {(list.data?.staff ?? []).map((row) => (
+          <li key={row.id} className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {row.displayName} · {row.role}
+              {row.active ? '' : ' ·'}
+            </span>
+            {row.role === 'owner' ? null : (
+              <span className="flex gap-2">
+                <Button
+                  tone="quiet"
+                  type="button"
+                  onClick={() => {
+                    if (!pin) return;
+                    void staffApi(`/api/staff/${row.id}/secret`, { method: 'POST', body: JSON.stringify({ secret: pin }) }).then(() => toast.success(t('staff.resetPin')));
+                  }}
+                >
+                  {t('staff.resetPin')}
+                </Button>
+                <Button
+                  tone="quiet"
+                  type="button"
+                  onClick={() =>
+                    void staffApi(`/api/staff/${row.id}`, { method: 'PATCH', body: JSON.stringify({ active: !row.active }) }).then(() => list.refetch())
+                  }
+                >
+                  {t('staff.disable')}
+                </Button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

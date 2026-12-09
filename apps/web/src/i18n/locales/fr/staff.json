@@ -58,5 +58,11 @@
   "skipPrice": "Passage de file payant",
   "countries": "Pays radio",
   "tv": "Écran TV",
-  "venue": "Nom du lieu"
+  "venue": "Nom du lieu",
+  "resetPin": "Réinitialiser le PIN",
+  "history": "Historique",
+  "newStaff": "Comptes du personnel",
+  "role": "Rôle",
+  "disable": "Désactiver ou activer",
+  "guestPin": "Nouveau PIN invité"
 }

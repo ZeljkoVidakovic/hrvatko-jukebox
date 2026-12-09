@@ -60,6 +60,19 @@ export function App() {
         </div>
         <div className="flex flex-col items-end gap-2">
           <LanguageToggle />
+          <button
+            type="button"
+            className="min-h-12 rounded-full px-4 text-sm text-amber-100 underline"
+            onClick={() => {
+              void api('/api/account/logout', { method: 'POST' }).finally(() => {
+                localStorage.removeItem('hj.userToken');
+                localStorage.removeItem('hj.nickname');
+                setJoined(false);
+              });
+            }}
+          >
+            {t('jukebox.logOut')}
+          </button>
           <p className="text-right text-xs text-amber-50/70">
             {error ? error : hello ? `${hello.name} · ${hello.version}` : t('connecting')}
             {isNativeApp() ? (
@@ -779,8 +792,11 @@ function Setup({ onDone }: { onDone: () => void }) {
 function Join({ onDone }: { onDone: () => void }) {
   const { t } = useI18n();
   const params = new URLSearchParams(location.search);
+  const [mode, setMode] = useState<'signup' | 'login'>('signup');
   const [joinToken, setJoinToken] = useState(params.get('t') || sessionStorage.getItem('hj.joinToken') || '');
-  const [nickname, setNickname] = useState('');
+  const [username, setUsername] = useState('');
+  const [pin, setPin] = useState('');
+  const [pinAgain, setPinAgain] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -797,14 +813,21 @@ function Join({ onDone }: { onDone: () => void }) {
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
       <LanguageToggle />
-      <h1 className="text-3xl font-semibold text-amber-100">{t('joinTitle')}</h1>
+      <h1 className="text-3xl font-semibold text-amber-100">{mode === 'signup' ? t('jukebox.signUp') : t('jukebox.logIn')}</h1>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          void api<{ userToken: string; user: { nickname: string }; status?: string }>('/api/join', {
+          setError(null);
+          if (mode === 'signup' && pin !== pinAgain) {
+            setError(t('jukebox.pinAgain'));
+            return;
+          }
+          const path = mode === 'signup' ? '/api/account/signup' : '/api/account/login';
+          const body = mode === 'signup' ? { joinToken, username, pin } : { username, pin };
+          void api<{ userToken: string; user: { nickname: string }; status?: string }>(path, {
             method: 'POST',
-            body: JSON.stringify({ joinToken, nickname }),
+            body: JSON.stringify(body),
           })
             .then((result) => {
               localStorage.setItem('hj.userToken', result.userToken);
@@ -818,27 +841,58 @@ function Join({ onDone }: { onDone: () => void }) {
             .catch((err: unknown) => setError(err instanceof Error ? err.message : t('couldNotJoin')));
         }}
       >
+        {mode === 'signup' ? (
+          <input
+            required
+            placeholder={t('joinCode')}
+            className="min-h-12 rounded-xl bg-stone-900 px-3"
+            value={joinToken}
+            onChange={(event) => setJoinToken(event.target.value)}
+          />
+        ) : null}
         <input
           required
-          placeholder={t('joinCode')}
-          className="rounded-xl bg-stone-900 px-3 py-3"
-          value={joinToken}
-          onChange={(event) => setJoinToken(event.target.value)}
-        />
-        <input
-          required
+          minLength={2}
           maxLength={24}
-          placeholder={t('yourName')}
-          className="rounded-xl bg-stone-900 px-3 py-3"
-          value={nickname}
-          onChange={(event) => setNickname(event.target.value)}
+          autoComplete="username"
+          placeholder={t('jukebox.username')}
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
         />
+        <input
+          required
+          inputMode="numeric"
+          pattern="\d{6}"
+          maxLength={6}
+          autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+          placeholder={t('jukebox.pin')}
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
+          value={pin}
+          onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
+        />
+        {mode === 'signup' ? (
+          <input
+            required
+            inputMode="numeric"
+            pattern="\d{6}"
+            maxLength={6}
+            autoComplete="new-password"
+            placeholder={t('jukebox.pinAgain')}
+            className="min-h-12 rounded-xl bg-stone-900 px-3"
+            value={pinAgain}
+            onChange={(event) => setPinAgain(event.target.value.replace(/\D/g, '').slice(0, 6))}
+          />
+        ) : null}
         {error ? <p className="text-sm text-red-200">{error}</p> : null}
-        <p className="text-sm text-amber-100/70">{t('common.privacy')}</p>
-        <button type="submit" className="rounded-xl bg-amber-500 px-4 py-3 font-medium text-stone-950">
-          {t('join')}
+        <p className="text-sm text-amber-100/70">{mode === 'login' ? t('jukebox.forgotPin') : t('common.privacy')}</p>
+        <button type="submit" className="min-h-12 rounded-xl bg-amber-500 px-4 font-medium text-stone-950">
+          {mode === 'signup' ? t('jukebox.signUp') : t('jukebox.logIn')}
         </button>
       </form>
+      <button type="button" className="min-h-12 text-sm text-amber-100 underline" onClick={() => setMode(mode === 'signup' ? 'login' : 'signup')}>
+        {mode === 'signup' ? t('jukebox.haveAccount') : t('jukebox.newHere')}
+      </button>
     </main>
   );
 }

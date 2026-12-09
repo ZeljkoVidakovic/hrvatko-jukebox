@@ -193,8 +193,8 @@ export class StaffService {
   }
 
   create(actor: ActorRef, input: { displayName: string; role: 'admin' | 'waiter'; secret: string }): StaffRow {
-    if (input.role === 'admin' && actor.role !== 'owner') {
-      throw new HttpError(403, 'FORBIDDEN', 'Only the owner can create admins');
+    if (input.role === 'admin' && actor.role !== 'owner' && actor.role !== 'admin') {
+      throw new HttpError(403, 'FORBIDDEN', 'Only an admin can create admins');
     }
     assertStaffSecret(input.role, input.secret);
     const id = crypto.randomUUID();
@@ -222,8 +222,8 @@ export class StaffService {
   ): void {
     const row = this.byId(id);
     if (!row) throw new HttpError(404, 'NOT_FOUND', 'Staff not found');
-    if (row.role === 'owner' || patch.role === 'admin' || row.role === 'admin') {
-      if (actor.role !== 'owner') throw new HttpError(403, 'FORBIDDEN', 'Only the owner can change admins');
+    if (row.role === 'owner' && actor.role !== 'owner') {
+      throw new HttpError(403, 'FORBIDDEN', 'Only the owner can change the owner');
     }
     if (row.role === 'owner' && patch.active === false) {
       throw new HttpError(409, 'CONFLICT', 'Transfer ownership before deactivating the owner');
@@ -237,8 +237,11 @@ export class StaffService {
   resetSecret(actor: ActorRef, id: string, secret: string): void {
     const row = this.byId(id);
     if (!row) throw new HttpError(404, 'NOT_FOUND', 'Staff not found');
-    if ((row.role === 'owner' || row.role === 'admin') && actor.role !== 'owner') {
-      throw new HttpError(403, 'FORBIDDEN', 'Only the owner can reset that secret');
+    if (row.role === 'owner' && actor.role !== 'owner') {
+      throw new HttpError(403, 'FORBIDDEN', 'Only the owner can reset the owner secret');
+    }
+    if (row.role === 'admin' && actor.role !== 'owner' && actor.role !== 'admin') {
+      throw new HttpError(403, 'FORBIDDEN', 'Only an admin can reset that secret');
     }
     assertStaffSecret(row.role, secret);
     this.db

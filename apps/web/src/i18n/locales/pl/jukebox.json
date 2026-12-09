@@ -18,5 +18,14 @@
   "https": "HTTPS",
   "autoplay": "Autoodtwarzanie przy pustej kolejce",
   "partyMode": "Tryb",
-  "upNext": "Następne"
+  "upNext": "Następne",
+  "signUp": "Rejestracja",
+  "logIn": "Logowanie",
+  "username": "Nazwa użytkownika",
+  "pin": "6-cyfrowy PIN",
+  "pinAgain": "PIN ponownie",
+  "forgotPin": "Zapomniałeś PIN? Poproś admina o reset.",
+  "logOut": "Wyloguj",
+  "haveAccount": "Mam już konto",
+  "newHere": "Jestem nowy"
 }

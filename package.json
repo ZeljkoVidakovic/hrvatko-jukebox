@@ -20,6 +20,7 @@
     "android:sync": "pnpm --filter @hrvatko-jukebox/shared build && pnpm --filter @hrvatko-jukebox/web build && pnpm --filter @hrvatko-jukebox/android sync",
     "android:debug": "pnpm android:sync && pnpm --filter @hrvatko-jukebox/android debug",
     "fixtures": "pnpm --filter @hrvatko-jukebox/host fixtures",
+    "icons": "pnpm --filter @hrvatko-jukebox/host exec node ../../scripts/build-icons.mjs",
     "package:win": "node scripts/package-win.mjs"
   },
   "pnpm": {

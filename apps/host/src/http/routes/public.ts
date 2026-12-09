@@ -1,5 +1,6 @@
 import { joinBodySchema, nicknameBodySchema, setupBodySchema } from '@hrvatko-jukebox/shared';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import type { HostContext } from '../../context.js';
 import { ensureOwner } from '../../services/staff.js';
 
@@ -25,6 +26,23 @@ export function registerPublicRoutes(app: FastifyInstance, ctx: HostContext): vo
     return result;
   });
 
+  app.post('/api/account/signup', { config: { auth: 'public' } }, async (request, reply) => {
+    const body = z
+      .object({ joinToken: z.string().min(1), username: z.string().min(2).max(24), pin: z.string().regex(/^\d{6}$/) })
+      .parse(request.body);
+    const joined = ctx.auth.signup(body.joinToken, body.username, body.pin, request.ip, request.headers['user-agent']);
+    const status = ctx.membership.enroll(joined.user.id, joined.user.nickname);
+    return reply.code(201).send({ ...joined, status });
+  });
+  app.post('/api/account/login', { config: { auth: 'public' } }, async (request) => {
+    const body = z.object({ username: z.string().min(1).max(24), pin: z.string().regex(/^\d{6}$/) }).parse(request.body);
+    return ctx.auth.loginGuest(body.username, body.pin, request.ip);
+  });
+  app.post('/api/account/logout', { config: { auth: 'user' } }, async (request) => {
+    const header = request.headers.authorization;
+    ctx.auth.logoutUser(header?.startsWith('Bearer ') ? header.slice(7) : undefined);
+    return { ok: true };
+  });
   app.post('/api/join', { config: { auth: 'public' } }, async (request, reply) => {
     const body = joinBodySchema.parse(request.body);
     const joined = ctx.auth.join(body.joinToken, body.nickname, request.ip, request.headers['user-agent']);

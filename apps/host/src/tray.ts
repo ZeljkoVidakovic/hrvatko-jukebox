@@ -50,7 +50,7 @@ export async function startTray(options: {
   }
 
   const icon = path.join(options.dataDir, 'tray.ico');
-  writeIcon(icon);
+  if (!copyBundledIcon(icon)) writeIcon(icon);
   const startup = startupShortcut();
   const openAdmin: TrayItem = {
     title: 'Open Hrvatko Jukebox (admin)',
@@ -209,6 +209,16 @@ function startupShortcut(): { exists: () => boolean; set: (enabled: boolean) => 
       return result.status === 0 && fs.existsSync(link);
     },
   };
+}
+
+function copyBundledIcon(dest: string): boolean {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const file = [path.resolve(here, '../assets/tray.ico'), path.resolve(here, '../../assets/tray.ico')].find((item) =>
+    fs.existsSync(item),
+  );
+  if (!file) return false;
+  fs.copyFileSync(file, dest);
+  return true;
 }
 
 /** 16×16 32-bit icon, amber, written only when the tray starts. */

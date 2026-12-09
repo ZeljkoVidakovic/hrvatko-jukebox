@@ -58,5 +58,11 @@
   "skipPrice": "Bezahlter Warteschlangen-Sprung",
   "countries": "Radio-Länder",
   "tv": "TV-Anzeige",
-  "venue": "Name des Lokals"
+  "venue": "Name des Lokals",
+  "resetPin": "PIN zurücksetzen",
+  "history": "Verlauf",
+  "newStaff": "Personalkonten",
+  "role": "Rolle",
+  "disable": "Deaktivieren oder aktivieren",
+  "guestPin": "Neue Gast-PIN"
 }
