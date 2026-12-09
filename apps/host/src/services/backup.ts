@@ -33,6 +33,17 @@ export class BackupService {
     return dest;
   }
 
+  stageRestore(name: string): string {
+    if (name !== path.basename(name) || !name.endsWith('.db')) {
+      throw new Error('BAD_BACKUP');
+    }
+    const src = path.join(this.dir, name);
+    if (!fs.existsSync(src)) throw new Error('MISSING_BACKUP');
+    const dest = path.join(path.dirname(this.dir), 'restore-pending.db');
+    fs.copyFileSync(src, dest);
+    return dest;
+  }
+
   list(): string[] {
     return fs
       .readdirSync(this.dir)

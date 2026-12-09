@@ -190,7 +190,7 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
     ctx.events.updateVenue(body, ledgerActor(request));
     return ctx.events.publicVenue();
   });
-  app.post('/api/venue/logo', { config: { auth: 'owner' } }, async (request) => {
+  app.post('/api/venue/logo', { config: { auth: 'admin' } }, async (request) => {
     const bytes = await readUpload(request, 1024 * 1024);
     const file = await storeImage(ctx.paths.venueDir, bytes, 512, 512);
     ctx.settings.set('venue_logo_file', file);
@@ -506,7 +506,11 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
     return { ok: true };
   });
 
-  app.get('/api/floor/plans', { config: { auth: 'staff' } }, async () => ({ plans: ctx.floor.plans() }));
+  app.get('/api/floor/plans', { config: { auth: 'staff' } }, async () => {
+    ctx.floor.ensureAreas();
+    return { plans: ctx.floor.plans() };
+  });
+  app.get('/api/floor/view', { config: { auth: 'user' } }, async () => ctx.floor.browse());
   app.post('/api/floor/plans', { config: { auth: 'admin' } }, async (request, reply) => {
     const body = z.object({ name: z.string().min(1).max(80) }).parse(request.body);
     return reply.code(201).send({ id: ctx.floor.createPlan(body.name) });
@@ -679,11 +683,20 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
   });
   app.get('/api/ledger/verify', { config: { auth: 'owner' } }, async () => ctx.ledger.verifyChain());
 
-  app.post('/api/backup', { config: { auth: 'owner' } }, async () => ({
+  app.post('/api/backup', { config: { auth: 'admin' } }, async () => ({
     path: ctx.backup.create('manual'),
     lowDisk: ctx.backup.lowDisk(),
   }));
-  app.get('/api/backup', { config: { auth: 'owner' } }, async () => ({ files: ctx.backup.list(), lowDisk: ctx.backup.lowDisk() }));
+  app.get('/api/backup', { config: { auth: 'admin' } }, async () => ({ files: ctx.backup.list(), lowDisk: ctx.backup.lowDisk() }));
+  app.post('/api/backup/restore', { config: { auth: 'admin' } }, async (request) => {
+    const body = z.object({ file: z.string().min(1).max(200) }).parse(request.body);
+    try {
+      ctx.backup.stageRestore(body.file);
+    } catch {
+      throw new HttpError(400, 'VALIDATION', 'That backup cannot be restored');
+    }
+    return { ok: true, restartRequired: true };
+  });
   app.post('/api/retention/run', { config: { auth: 'owner' } }, async () => runRetention(ctx.db, ctx.settings, ctx.audit));
   app.post('/api/users/:id/erase', { config: { auth: 'owner' } }, async (request) => {
     eraseUser(ctx.db, (request.params as { id: string }).id, ctx.audit, request.staffId);

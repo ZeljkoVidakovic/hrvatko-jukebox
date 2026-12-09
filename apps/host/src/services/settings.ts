@@ -77,6 +77,9 @@ export interface Settings {
   tv_show_qr: boolean;
   tv_show_sponsors: boolean;
   tv_show_products: boolean;
+  explicit_filter: boolean;
+  guests_can_queue: boolean;
+  guests_can_skip: boolean;
 }
 
 export const SETTING_DEFAULTS: Settings = {
@@ -155,6 +158,9 @@ export const SETTING_DEFAULTS: Settings = {
   tv_show_qr: true,
   tv_show_sponsors: true,
   tv_show_products: true,
+  explicit_filter: false,
+  guests_can_queue: true,
+  guests_can_skip: true,
 };
 
 export type SettingKey = keyof Settings;

@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { staffApi } from '../api';
+import { FloorBoard } from './floor-board';
+import { SettingsForm } from './settings-form';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/button';
 import { Money } from '../ui/money';
@@ -441,6 +443,15 @@ function labelOf(snapshot: string): string {
 }
 
 export function FloorPanel() {
+  return (
+    <div className="flex flex-col gap-4">
+      <FloorBoard mode="edit" />
+      <FloorTables />
+    </div>
+  );
+}
+
+function FloorTables() {
   const { t } = useI18n();
   const plans = useQuery({
     queryKey: ['floor-plans'],
@@ -655,119 +666,10 @@ export function ReportsPanel() {
   );
 }
 
-const COUNTRIES = ['HR', 'SI', 'BA', 'RS', 'DE', 'AT', 'PL', 'FR', 'IT', 'HU'];
-
 export function SettingsPanel() {
-  const { t } = useI18n();
-  const query = useQuery({
-    queryKey: ['admin-settings'],
-    queryFn: () =>
-      staffApi<{
-        queueSkipEnabled: boolean;
-        queueSkipPriceMinor: number;
-        radioCountries: string[];
-        tvShowNowPlaying: boolean;
-        tvShowQueue: boolean;
-        tvShowQr: boolean;
-        tvShowSponsors: boolean;
-        tvShowProducts: boolean;
-        venueName: string;
-        currency: string;
-        waiterMaxDiscountPct: number;
-      }>('/api/admin/settings'),
-  });
-  const tv = useQuery({
-    queryKey: ['tv-link'],
-    queryFn: () => staffApi<{ joinUrl: string; qrSvg: string }>('/api/admin/tv'),
-  });
-  const [price, setPrice] = useState('');
-  const [enabled, setEnabled] = useState(false);
-  const [countries, setCountries] = useState<string[]>(['HR']);
-  const [venue, setVenue] = useState('');
-  const loaded = query.data;
-  const priceValue = price || (loaded ? String(loaded.queueSkipPriceMinor) : '');
-  const countryValue = countries.length ? countries : (loaded?.radioCountries ?? ['HR']);
   return (
     <section className="flex flex-col gap-4">
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void staffApi('/api/admin/settings', {
-            method: 'PATCH',
-            body: JSON.stringify({
-              queueSkipEnabled: enabled || Boolean(loaded?.queueSkipEnabled && price === ''),
-              queueSkipPriceMinor: Number(priceValue || 0),
-              radioCountries: countryValue,
-              tvShowNowPlaying: true,
-              tvShowQueue: true,
-              tvShowQr: true,
-              tvShowSponsors: true,
-              tvShowProducts: true,
-            }),
-          })
-            .then(() => toast.success(t('common.save')))
-            .catch((error: unknown) => toast.error(errText(error, t('staff.settings'))));
-        }}
-      >
-        <label className="flex min-h-12 items-center gap-2">
-          <input type="checkbox" checked={enabled || Boolean(loaded?.queueSkipEnabled)} onChange={(event) => setEnabled(event.target.checked)} />
-          {t('staff.skipPrice')}
-        </label>
-        <input className="min-h-12 rounded-xl bg-stone-900 px-3" inputMode="numeric" aria-label={t('staff.price')} value={priceValue} onChange={(event) => setPrice(event.target.value)} />
-        <fieldset className="flex flex-wrap gap-2">
-          <legend className="text-sm">{t('staff.countries')}</legend>
-          {COUNTRIES.map((code) => (
-            <label key={code} className="flex min-h-12 items-center gap-2 rounded-xl bg-stone-900 px-3">
-              <input
-                type="checkbox"
-                checked={countryValue.includes(code)}
-                onChange={(event) => {
-                  const next = event.target.checked ? [...countryValue, code] : countryValue.filter((item) => item !== code);
-                  setCountries(next.length ? next : ['HR']);
-                }}
-              />
-              {code}
-            </label>
-          ))}
-        </fieldset>
-        <Button type="submit">{t('common.save')}</Button>
-      </form>
-      <form
-        className="flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void staffApi('/api/venue', {
-            method: 'PUT',
-            body: JSON.stringify({
-              venueName: venue || loaded?.venueName || 'Hrvatko',
-              currency: loaded?.currency || 'EUR',
-              defaultLocale: 'hr',
-              reportLocale: 'hr',
-              accentColor: '#9a3412',
-              timezone: 'Europe/Zagreb',
-              languagesEnabled: ['en', 'hr', 'fr', 'de', 'pl'],
-            }),
-          }).then(() => toast.success(t('staff.venue')));
-        }}
-      >
-        <input className="min-h-12 flex-1 rounded-xl bg-stone-900 px-3" placeholder={t('staff.venue')} value={venue} onChange={(event) => setVenue(event.target.value)} />
-        <Button type="submit">{t('staff.venue')}</Button>
-      </form>
-      <div className="rounded-xl bg-stone-900 p-3">
-        <p className="text-sm">{t('staff.tv')}</p>
-        <p className="break-all text-sm">{tv.data ? `${location.origin}/tv` : ''}</p>
-        <Button
-          tone="quiet"
-          type="button"
-          onClick={() => {
-            void navigator.clipboard.writeText(`${location.origin}/tv`).then(() => toast.success(t('common.copied')));
-          }}
-        >
-          {t('common.copy')}
-        </Button>
-        {tv.data?.qrSvg ? <div className="mt-3 w-40 bg-white p-2" dangerouslySetInnerHTML={{ __html: tv.data.qrSvg }} /> : null}
-      </div>
+      <SettingsForm />
       <StaffAccounts />
     </section>
   );

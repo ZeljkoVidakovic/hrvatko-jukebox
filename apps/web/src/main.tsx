@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/inter/400.css';
@@ -8,6 +9,7 @@ import './index.css';
 const StaffApp = lazy(() => import('./staff/StaffApp').then((mod) => ({ default: mod.StaffApp })));
 const TvApp = lazy(() => import('./tv/TvApp').then((mod) => ({ default: mod.TvApp })));
 
+const queryClient = new QueryClient();
 const root = document.getElementById('root');
 if (!root) throw new Error('missing root');
 const path = window.location.pathname;
@@ -22,6 +24,8 @@ if (path === '/j') {
 const screen = path.startsWith('/tv') ? <TvApp /> : path.startsWith('/staff') ? <StaffApp /> : <App />;
 createRoot(root).render(
   <StrictMode>
-    <Suspense fallback={<p className="p-6 text-amber-100">…</p>}>{screen}</Suspense>
+    <QueryClientProvider client={queryClient}>
+      <Suspense fallback={<p className="p-6 text-amber-100">…</p>}>{screen}</Suspense>
+    </QueryClientProvider>
   </StrictMode>,
 );

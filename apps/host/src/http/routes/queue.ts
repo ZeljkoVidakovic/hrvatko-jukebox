@@ -19,6 +19,9 @@ export function registerQueueRoutes(app: FastifyInstance, ctx: HostContext): voi
     const control =
       request.isAdmin ||
       (request.staffRole === 'waiter' && allows('waiter', 'queue.control', ctx.settings));
+    if (!control && !ctx.settings.get('guests_can_queue')) {
+      throw new HttpError(403, 'FORBIDDEN', 'Guests cannot add songs');
+    }
     if (!control && request.userId) {
       const track = ctx.library.getTrack(body.trackId);
       if (track) ctx.sources.assertCanAdd(track, request.userId);
@@ -80,6 +83,9 @@ function skipQueueItem(
   itemId: number,
   role: 'waiter' | 'admin' | 'owner' | null,
 ): { chargeId: number; amountMinor: number; queue: ReturnType<HostContext['queue']['list']> } {
+  if (!role && !ctx.settings.get('guests_can_skip')) {
+    throw new HttpError(403, 'FORBIDDEN', 'Guests cannot skip');
+  }
   if (!ctx.settings.get('queue_skip_enabled') || ctx.settings.get('queue_skip_price_minor') <= 0) {
     throw new HttpError(403, 'SKIP_DISABLED', 'Paid skips are turned off');
   }

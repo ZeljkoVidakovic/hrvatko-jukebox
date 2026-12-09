@@ -122,6 +122,15 @@ export const settingsPatchSchema = z
     tvShowQr: z.boolean().optional(),
     tvShowSponsors: z.boolean().optional(),
     tvShowProducts: z.boolean().optional(),
+    listenPort: z.number().int().min(1).max(65535).optional(),
+    volume: z.number().int().min(0).max(100).optional(),
+    outputDeviceName: z.string().min(1).max(200).optional(),
+    defaultLocale: z.enum(['en', 'hr', 'fr', 'de', 'pl']).optional(),
+    currency: z.string().regex(/^[A-Za-z]{3}$/).optional(),
+    venueName: z.string().trim().min(1).max(80).optional(),
+    explicitFilter: z.boolean().optional(),
+    guestsCanQueue: z.boolean().optional(),
+    guestsCanSkip: z.boolean().optional(),
   })
   .strict();
 

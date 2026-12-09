@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { absoluteUrl, api, newIdempotencyKey } from '../api';
 import { useI18n } from '../i18n';
+import { FloorBoard } from '../staff/floor-board';
 import { Money } from '../ui/money';
 
 interface MenuProduct {
@@ -104,6 +105,7 @@ export function TablePanel() {
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-lg">{t('bar.table')}</h2>
+      <FloorBoard mode="pick" />
       {mine ? (
         <div className="rounded-xl bg-stone-900 p-3">
           <p>

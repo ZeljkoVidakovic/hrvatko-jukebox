@@ -4,11 +4,13 @@ import { deriveTableState, type Bubble } from './derive-table.js';
 import type { LiveHub } from './hub.js';
 import type { LedgerService } from './ledger.js';
 
+const ITEM_KINDS = new Set(['bar', 'stage', 'dj', 'entrance', 'wc', 'wall', 'label', 'plant', 'door', 'window', 'umbrella', 'sofa', 'kitchen']);
+
 interface LayoutTable {
   id?: number;
   label: string;
   seats: number;
-  shape: 'rect' | 'round';
+  shape: 'rect' | 'round' | 'square';
   x: number;
   y: number;
   w: number;
@@ -50,10 +52,18 @@ export class FloorService {
   }
 
   createPlan(name: string): number {
+    const count = this.db.prepare('SELECT count(*) AS n FROM floor_plans WHERE archived = 0').get() as { n: number };
+    const area = /outdoor/i.test(name) ? 'outdoor' : 'indoor';
     const info = this.db
-      .prepare('INSERT INTO floor_plans(name, sort) VALUES (?, ?)')
-      .run(name, this.plans().length);
+      .prepare('INSERT INTO floor_plans(name, sort, area) VALUES (?, ?, ?)')
+      .run(name, count.n, area);
     return Number(info.lastInsertRowid);
+  }
+
+  ensureAreas(): void {
+    const rows = this.db.prepare(`SELECT area FROM floor_plans WHERE archived = 0`).all() as { area: string }[];
+    if (!rows.some((row) => row.area === 'indoor')) this.createPlan('Indoor');
+    if (!rows.some((row) => row.area === 'outdoor')) this.createPlan('Outdoor');
   }
 
   saveLayout(
@@ -90,6 +100,7 @@ export class FloorService {
         'INSERT INTO floor_items(floor_plan_id, kind, label, x, y, w, h, rotation, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       );
       for (const item of body.items) {
+        if (!ITEM_KINDS.has(item.kind)) throw new HttpError(400, 'VALIDATION', 'Unknown floor object');
         decor.run(planId, item.kind, item.label ?? null, item.x, item.y, item.w, item.h, item.rotation, item.color ?? null);
       }
       const update = this.db.prepare(
@@ -102,14 +113,38 @@ export class FloorService {
               `INSERT INTO tables(label, seats, kind, qr_token, active, created_at, floor_plan_id, shape, x, y, w, h, rotation)
                VALUES (?, ?, 'floor', ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
-            .run(table.label, table.seats, crypto.randomUUID().replaceAll('-', ''), Date.now(), planId, table.shape, table.x, table.y, table.w, table.h, table.rotation);
+            .run(
+              table.label,
+              table.seats,
+              crypto.randomUUID().replaceAll('-', ''),
+              Date.now(),
+              planId,
+              table.shape === 'round' ? 'round' : 'rect',
+              table.x,
+              table.y,
+              table.shape === 'square' ? Math.max(table.w, table.h) : table.w,
+              table.shape === 'square' ? Math.max(table.w, table.h) : table.h,
+              table.rotation,
+            );
           continue;
         }
         const open = this.db
           .prepare(`SELECT 1 FROM table_sessions WHERE table_id = ? AND status IN ('pending_open','open')`)
           .get(table.id);
         if (!open) {
-          update.run(planId, table.label, table.seats, table.shape, table.x, table.y, table.w, table.h, table.rotation, this.zoneFor(planId, table.x + table.w / 2, table.y + table.h / 2), table.id);
+          update.run(
+            planId,
+            table.label,
+            table.seats,
+            table.shape === 'round' ? 'round' : 'rect',
+            table.x,
+            table.y,
+            table.shape === 'square' ? Math.max(table.w, table.h) : table.w,
+            table.shape === 'square' ? Math.max(table.w, table.h) : table.h,
+            table.rotation,
+            this.zoneFor(planId, table.x + table.w / 2, table.y + table.h / 2),
+            table.id,
+          );
         }
       }
       this.db.prepare('UPDATE floor_plans SET layout_rev = layout_rev + 1 WHERE id = ?').run(planId);
@@ -124,6 +159,56 @@ export class FloorService {
     const plan = this.db.prepare('SELECT layout_rev FROM floor_plans WHERE id = ?').get(planId) as { layout_rev: number } | undefined;
     if (!plan) throw new HttpError(404, 'NOT_FOUND', 'Floor plan not found');
     this.hub.broadcast({ type: 'floor.layout.updated', planId, rev: plan.layout_rev }, 'staff');
+  }
+
+  browse() {
+    this.ensureAreas();
+    const plans = this.plans() as {
+      id: number;
+      name: string;
+      area: string;
+      width: number;
+      height: number;
+      layout_rev: number;
+    }[];
+    return {
+      plans: plans.map((plan) => {
+        const live = this.live(plan.id);
+        const tables = live.tables as {
+          id: number;
+          label: string;
+          seats: number;
+          shape: string;
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+          rotation?: number;
+          state: string;
+        }[];
+        return {
+          id: plan.id,
+          name: plan.name,
+          area: plan.area,
+          width: plan.width,
+          height: plan.height,
+          rev: plan.layout_rev,
+          items: live.items,
+          tables: tables.map((table) => ({
+            id: table.id,
+            label: table.label,
+            seats: table.seats,
+            shape: table.shape,
+            x: table.x,
+            y: table.y,
+            w: table.w,
+            h: table.h,
+            rotation: table.rotation ?? 0,
+            state: table.state,
+          })),
+        };
+      }),
+    };
   }
 
   live(planId: number) {

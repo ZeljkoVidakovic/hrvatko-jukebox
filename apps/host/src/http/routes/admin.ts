@@ -4,7 +4,7 @@ import { sha256 } from '../../util/hash.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { HostContext } from '../../context.js';
-import type { SettingKey, Settings } from '../../services/settings.js';
+import { SETTING_DEFAULTS, type SettingKey, type Settings } from '../../services/settings.js';
 import { HttpError } from '../errors.js';
 
 export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): void {
@@ -109,6 +109,14 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
       tvShowQr: 'tv_show_qr',
       tvShowSponsors: 'tv_show_sponsors',
       tvShowProducts: 'tv_show_products',
+      listenPort: 'listen_port',
+      volume: 'volume',
+      defaultLocale: 'default_locale',
+      currency: 'currency',
+      venueName: 'venue_name',
+      explicitFilter: 'explicit_filter',
+      guestsCanQueue: 'guests_can_queue',
+      guestsCanSkip: 'guests_can_skip',
     };
     for (const [field, key] of Object.entries(map)) {
       if (field in body) ctx.settings.set(key, body[field as keyof typeof body] as Settings[SettingKey]);
@@ -137,7 +145,25 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
         skipPriceMinor: ctx.settings.get('queue_skip_price_minor'),
       },
     });
+    if (body.volume != null) await ctx.player.setVolume(body.volume);
+    if (body.outputDeviceName) await ctx.output.select(body.outputDeviceName);
+    if (body.currency) ctx.settings.set('currency', body.currency.toUpperCase());
     ctx.queue.publish();
+    const restartRequired = body.listenPort != null || body.httpsEnabled != null;
+    return { ...settingsView(ctx), restartRequired };
+  });
+
+  app.post('/api/admin/restart', { config: { auth: 'admin' } }, async () => {
+    if (process.env.VITEST) return { ok: true, deferred: true };
+    setTimeout(() => process.exit(0), 300);
+    return { ok: true, restarting: true };
+  });
+
+  app.post('/api/admin/reset', { config: { auth: 'admin' } }, async (request) => {
+    z.object({ confirm: z.literal('RESET') }).parse(request.body);
+    for (const [key, value] of Object.entries(SETTING_DEFAULTS)) {
+      ctx.settings.set(key as SettingKey, value as Settings[SettingKey]);
+    }
     return settingsView(ctx);
   });
 
@@ -283,6 +309,16 @@ function settingsView(ctx: HostContext) {
     allowOrderingWithoutTable: ctx.settings.get('allow_ordering_without_table'),
     currency: ctx.settings.get('currency'),
     venueName: ctx.settings.get('venue_name'),
+    listenPort: ctx.settings.get('listen_port'),
+    volume: ctx.settings.get('volume'),
+    outputDeviceName: ctx.settings.get('output_device_name'),
+    defaultLocale: ctx.settings.get('default_locale'),
+    explicitFilter: ctx.settings.get('explicit_filter'),
+    guestsCanQueue: ctx.settings.get('guests_can_queue'),
+    guestsCanSkip: ctx.settings.get('guests_can_skip'),
+    uploadsRoot: ctx.settings.raw('uploads_root_path'),
+    dataDir: ctx.paths.dataDir,
+    backupsDir: ctx.paths.backupsDir,
   };
 }
 
