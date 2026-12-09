@@ -36,4 +36,4 @@ jobs:
         run: pnpm --filter @hrvatko-jukebox/web build
       - name: End to end
         if: runner.os == 'Linux'
-        run: pnpm exec playwright install --with-deps chromium && pnpm exec playwright test
+        run: pnpm exec playwright install chromium && pnpm exec playwright test
