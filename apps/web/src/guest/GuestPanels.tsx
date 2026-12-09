@@ -148,7 +148,11 @@ export function TablePanel() {
               <button
                 type="button"
                 className="min-h-12 w-full rounded-xl bg-stone-900 px-3 text-left"
-                onClick={() => void api('/api/tables/open', { method: 'POST', body: JSON.stringify({ tableId: table.id }) }).then(reload)}
+                onClick={() =>
+                  void api('/api/tables/open', { method: 'POST', body: JSON.stringify({ tableId: table.id }) })
+                    .then(reload)
+                    .catch((error: unknown) => toast.error(error instanceof Error ? error.message : t('bar.openTable')))
+                }
               >
                 {table.label} · {table.free ? t('bar.openTable') : t('bar.joinTable')}
               </button>

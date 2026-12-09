@@ -31,6 +31,7 @@ export const setupBodySchema = z.object({
   password: z.string().min(8).max(200),
   musicPath: z.string().min(1).optional(),
   partyMode: z.enum(['personal', 'party']).optional(),
+  venueName: z.string().trim().min(1).max(80).optional(),
 });
 
 export const addQueueBodySchema = z.object({

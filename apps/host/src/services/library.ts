@@ -667,8 +667,8 @@ function childFolder(relDir: string, parent: string): string | null {
 export function toFtsQuery(q: string): string | null {
   const terms = q
     .normalize('NFC')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .split(/\s+/)
-    .map((term) => term.replace(/["*^():]/g, '').trim())
     .filter((term) => term.length > 0 && !/^(AND|OR|NOT)$/i.test(term));
   if (terms.length === 0) return null;
   return terms.map((term) => `${term}*`).join(' ');

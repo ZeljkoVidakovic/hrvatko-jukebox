@@ -31,3 +31,9 @@ jobs:
         run: pnpm typecheck
       - name: Test
         run: pnpm test
+      - name: Web build
+        if: runner.os == 'Linux'
+        run: pnpm --filter @hrvatko-jukebox/web build
+      - name: End to end
+        if: runner.os == 'Linux'
+        run: pnpm exec playwright install --with-deps chromium && pnpm exec playwright test

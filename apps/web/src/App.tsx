@@ -91,7 +91,7 @@ export function App() {
           <button
             key={item}
             type="button"
-            className={`rounded-full px-4 py-2 text-sm ${tab === item ? 'bg-amber-500 text-stone-950' : 'bg-amber-950/50 text-amber-100'}`}
+            className={`min-h-12 rounded-full px-4 text-sm ${tab === item ? 'bg-amber-500 text-stone-950' : 'bg-amber-950/50 text-amber-100'}`}
             onClick={() => setTab(item)}
           >
             {t(item)}
@@ -138,7 +138,8 @@ function LibrarySearch() {
       `/api/library/search?q=${encodeURIComponent(next)}&limit=100`,
     );
     setTracks(data.tracks);
-    setNote(t('tracks', { n: data.total }));
+    if (data.total === 0) setNote(next.trim() ? t('emptySearch') : t('emptyLibrary'));
+    else setNote(t('tracks', { n: data.total }));
   }
 
   useEffect(() => {
@@ -158,9 +159,9 @@ function LibrarySearch() {
           value={q}
           onChange={(event) => setQ(event.target.value)}
           placeholder={t('searchPlaceholder')}
-          className="flex-1 rounded-xl border border-amber-200/20 bg-stone-950 px-3 py-3 text-amber-50 outline-none"
+          className="min-h-12 flex-1 rounded-xl border border-amber-200/20 bg-stone-950 px-3 text-amber-50 outline-none"
         />
-        <button type="submit" className="rounded-xl bg-amber-500 px-4 font-medium text-stone-950">
+        <button type="submit" className="min-h-12 rounded-xl bg-amber-500 px-4 font-medium text-stone-950">
           {t('search')}
         </button>
       </form>
@@ -269,7 +270,7 @@ function AddButton({ trackId }: { trackId: number }) {
     <button
       type="button"
       disabled={blocked}
-      className="rounded-full bg-amber-500/90 px-3 py-1 text-sm font-medium text-stone-950 disabled:opacity-40"
+      className="min-h-12 rounded-full bg-amber-500/90 px-4 text-sm font-medium text-stone-950 disabled:opacity-40"
       onClick={() =>
         void add(trackId)
           .then(() => setNote(t('added')))
@@ -733,9 +734,25 @@ function Welcome({ onReady }: { onReady: () => void }) {
 function Setup({ onDone }: { onDone: () => void }) {
   const { t } = useI18n();
   const [password, setPassword] = useState('');
+  const [venue, setVenue] = useState('');
   const [musicPath, setMusicPath] = useState('');
   const [partyMode, setPartyMode] = useState<'personal' | 'party'>('party');
   const [error, setError] = useState<string | null>(null);
+  const [wifi, setWifi] = useState<{ url: string; qrSvg: string } | null>(null);
+
+  if (wifi) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
+        <h1 className="text-3xl font-semibold text-amber-100">{t('setupTitle')}</h1>
+        <p>{t('setupWifi')}</p>
+        <p className="break-all rounded-xl bg-stone-900 px-3 py-3">{wifi.url}</p>
+        <div className="w-48 bg-white p-2" dangerouslySetInnerHTML={{ __html: wifi.qrSvg }} />
+        <button type="button" className="min-h-12 rounded-xl bg-amber-500 px-4 font-medium text-stone-950" onClick={onDone}>
+          {t('setupContinue')}
+        </button>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
@@ -748,22 +765,30 @@ function Setup({ onDone }: { onDone: () => void }) {
           event.preventDefault();
           void api<{ joinToken: string }>('/api/setup', {
             method: 'POST',
-            body: JSON.stringify({ password, musicPath: musicPath || undefined, partyMode }),
+            body: JSON.stringify({ password, musicPath: musicPath || undefined, partyMode, venueName: venue || undefined }),
           })
-            .then((result) => {
+            .then(async (result) => {
               sessionStorage.setItem('hj.joinToken', result.joinToken);
-              onDone();
+              const tv = await api<{ joinUrl: string; qrSvg: string }>('/api/tv');
+              setWifi({ url: tv.joinUrl, qrSvg: tv.qrSvg });
             })
             .catch((err: unknown) => setError(err instanceof Error ? err.message : t('setupFailed')));
         }}
       >
+        <input
+          required
+          placeholder={t('setupVenue')}
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
+          value={venue}
+          onChange={(event) => setVenue(event.target.value)}
+        />
         <input
           type="password"
           required
           minLength={8}
           autoComplete="new-password"
           placeholder={t('adminPassword')}
-          className="rounded-xl bg-stone-900 px-3 py-3"
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
@@ -776,12 +801,12 @@ function Setup({ onDone }: { onDone: () => void }) {
         </label>
         <input
           placeholder={t('musicFolder')}
-          className="rounded-xl bg-stone-900 px-3 py-3"
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
           value={musicPath}
           onChange={(event) => setMusicPath(event.target.value)}
         />
         {error ? <p className="text-sm text-red-200">{error}</p> : null}
-        <button type="submit" className="rounded-xl bg-amber-500 px-4 py-3 font-medium text-stone-950">
+        <button type="submit" className="min-h-12 rounded-xl bg-amber-500 px-4 font-medium text-stone-950">
           {t('createAdmin')}
         </button>
       </form>

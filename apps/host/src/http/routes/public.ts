@@ -18,6 +18,7 @@ export function registerPublicRoutes(app: FastifyInstance, ctx: HostContext): vo
     const body = setupBodySchema.parse(request.body);
     const result = ctx.auth.setup(body.password);
     ctx.settings.set('party_mode', body.partyMode ?? 'party');
+    if (body.venueName) ctx.settings.set('venue_name', body.venueName);
     ensureOwner(ctx.db, ctx.settings.raw('admin_password_hash'));
     if (body.musicPath) {
       const root = ctx.library.addRoot(body.musicPath);

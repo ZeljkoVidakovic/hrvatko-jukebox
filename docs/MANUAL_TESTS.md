@@ -6,7 +6,7 @@ Run these on the Windows 11 PC, with the phone and the speaker you actually use.
 
 ## Installer
 
-- [ ] On a clean Windows 11 VM, run `HrvatkoJukebox-Setup-0.3.0.exe`.
+- [ ] On a clean Windows 11 VM, run `HrvatkoJukebox-Setup-0.4.0.exe`.
 - [ ] The tray icon appears. Open admin and Show QR code work. Quit stops the process.
 - [ ] A phone on the same Private Wi-Fi opens the join page with no extra firewall click.
 - [ ] Uninstall removes the two firewall rules and leaves `%APPDATA%\HrvatkoJukebox` in place.

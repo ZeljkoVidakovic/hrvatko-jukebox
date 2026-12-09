@@ -215,7 +215,18 @@ export class OrderingService {
   place(actor: Actor, input: { tableSessionId?: number; note?: string; items: { productId: number; qty: number; note?: string }[] }, idempotencyKey: string | null): { orderId: number; totalMinor: number } {
     const partyId = this.partyId();
     if (!actor.userId && !actor.staffId) throw new HttpError(401, 'UNAUTHORIZED', 'Join the party first');
-    const session = input.tableSessionId ? this.session(input.tableSessionId) : undefined;
+    let session = input.tableSessionId ? this.session(input.tableSessionId) : undefined;
+    if (!session && actor.userId) {
+      const seated = this.db
+        .prepare(
+          `SELECT ts.id FROM table_members tm
+           JOIN table_sessions ts ON ts.id = tm.table_session_id
+           WHERE tm.user_id = ? AND tm.status = 'approved' AND ts.status = 'open'
+           ORDER BY ts.id DESC LIMIT 1`,
+        )
+        .get(actor.userId) as { id: number } | undefined;
+      if (seated) session = this.session(seated.id);
+    }
     if (session && session.status !== 'open') throw new HttpError(409, 'CONFLICT', 'That table is not open');
     if (!session && !this.settings.event('allow_ordering_without_table') && !actor.staffId) {
       throw new HttpError(403, 'FORBIDDEN', 'Join a table before ordering');
