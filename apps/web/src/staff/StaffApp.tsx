@@ -1,13 +1,22 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import * as Dialog from '@radix-ui/react-dialog';
 import { LogOut } from 'lucide-react';
 import { useState } from 'react';
 import { Toaster, toast } from 'sonner';
-import { formatMinor } from '@hrvatko-jukebox/shared';
 import { staffApi } from '../api';
 import { LanguageToggle, useI18n } from '../i18n';
 import { Button } from '../ui/button';
-import { Money } from '../ui/money';
+import {
+  EventsPanel,
+  FloorPanel,
+  InboxPanel,
+  MembersPanel,
+  MenuPanel,
+  OrdersPanel,
+  ReportsPanel,
+  SettingsPanel,
+  SponsorsPanel,
+  TokensPanel,
+} from './panels';
 
 const queryClient = new QueryClient();
 
@@ -82,24 +91,45 @@ function Shell() {
         {t('common.back')}
       </a>
       {section === 'approvals' ? <Approvals /> : null}
-      {section === 'orders' ? <Orders /> : null}
-      {section === 'reports' ? <Reports /> : null}
-      {section === 'events' ? <Events /> : null}
-      {section !== 'approvals' && section !== 'orders' && section !== 'reports' && section !== 'events' ? (
-        <p className="text-stone-300">{t('staff.empty')}</p>
-      ) : null}
+      {section === 'members' ? <MembersPanel /> : null}
+      {section === 'events' ? <EventsPanel /> : null}
+      {section === 'tokens' ? <TokensPanel /> : null}
+      {section === 'menu' ? <MenuPanel /> : null}
+      {section === 'orders' ? <OrdersPanel /> : null}
+      {section === 'floor' ? <FloorPanel /> : null}
+      {section === 'inbox' ? <InboxPanel /> : null}
+      {section === 'sponsors' ? <SponsorsPanel /> : null}
+      {section === 'reports' ? <ReportsPanel /> : null}
+      {section === 'settings' ? <SettingsPanel /> : null}
     </main>
   );
 }
 
 function Login({ onDone }: { onDone: () => void }) {
   const { t } = useI18n();
+  const picker = useQuery({
+    queryKey: ['staff-picker'],
+    queryFn: async () => {
+      const res = await fetch('/api/staff/picker');
+      if (!res.ok) throw new Error(t('staff.signIn'));
+      return (await res.json()) as { staff: { id: string; displayName: string }[] };
+    },
+  });
   const [staffId, setStaffId] = useState('');
   const [secret, setSecret] = useState('');
+  const names = picker.data?.staff ?? [];
   return (
     <main className="staff-shell mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
       <LanguageToggle />
       <h1 className="text-3xl font-semibold">{t('staff.title')}</h1>
+      <p className="text-sm text-stone-300">{t('staff.pick')}</p>
+      <div className="flex flex-wrap gap-2" role="listbox" aria-label={t('staff.id')}>
+        {names.map((person) => (
+          <Button key={person.id} tone={staffId === person.id ? 'accent' : 'quiet'} type="button" onClick={() => setStaffId(person.id)}>
+            {person.displayName}
+          </Button>
+        ))}
+      </div>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
@@ -115,9 +145,19 @@ function Login({ onDone }: { onDone: () => void }) {
             .catch((error: unknown) => toast.error(error instanceof Error ? error.message : t('staff.signIn')));
         }}
       >
-        <input className="min-h-12 rounded-xl bg-stone-900 px-3" placeholder={t('staff.id')} value={staffId} onChange={(event) => setStaffId(event.target.value)} />
-        <input className="min-h-12 rounded-xl bg-stone-900 px-3" placeholder={t('staff.pin')} inputMode="numeric" value={secret} onChange={(event) => setSecret(event.target.value)} />
-        <Button type="submit">{t('staff.signIn')}</Button>
+        <label className="flex flex-col gap-1 text-sm">
+          {t('staff.pin')}
+          <input
+            className="min-h-12 rounded-xl bg-stone-900 px-3"
+            placeholder={t('staff.secret')}
+            autoComplete="current-password"
+            value={secret}
+            onChange={(event) => setSecret(event.target.value)}
+          />
+        </label>
+        <Button type="submit" disabled={!staffId || secret.length < 4}>
+          {t('staff.signIn')}
+        </Button>
       </form>
     </main>
   );
@@ -145,86 +185,20 @@ function Approvals() {
             >
               {t('staff.approve')}
             </Button>
-            <Deny userId={row.id} onDone={() => void query.refetch()} />
+            <Button
+              tone="quiet"
+              type="button"
+              onClick={() => {
+                void staffApi(`/api/members/${row.id}/deny`, { method: 'POST', body: JSON.stringify({ reason: 'no' }) }).then(() =>
+                  query.refetch(),
+                );
+              }}
+            >
+              {t('staff.deny')}
+            </Button>
           </span>
         </li>
       ))}
     </ul>
-  );
-}
-
-function Deny({ userId, onDone }: { userId: string; onDone: () => void }) {
-  const { t } = useI18n();
-  return (
-    <Dialog.Root>
-      <Dialog.Trigger asChild>
-        <Button tone="quiet" type="button">
-          {t('staff.deny')}
-        </Button>
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/50" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 w-80 -translate-x-1/2 -translate-y-1/2 rounded-xl bg-stone-900 p-4">
-          <Dialog.Title>{t('staff.deny')}</Dialog.Title>
-          <Button
-            type="button"
-            onClick={() => {
-              void staffApi(`/api/members/${userId}/deny`, { method: 'POST', body: JSON.stringify({ reason: 'no' }) }).then(onDone);
-            }}
-          >
-            {t('staff.deny')}
-          </Button>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
-function Orders() {
-  const { t } = useI18n();
-  return (
-    <p>
-      {t('bar.order')} · {t('bar.tab')} <Money minor={0} currency="EUR" />
-    </p>
-  );
-}
-
-function Reports() {
-  const { t } = useI18n();
-  return (
-    <section className="flex flex-col gap-2">
-      <p>
-        {t('reports.charges')} {formatMinor(0, 'EUR', 'en')}
-      </p>
-      <p>
-        {t('reports.payments')} {formatMinor(0, 'EUR', 'en')}
-      </p>
-      <p>
-        {t('reports.owed')} <Money minor={0} currency="EUR" />
-      </p>
-      <p className="text-sm text-stone-400">{t('common.notFiscal')}</p>
-    </section>
-  );
-}
-
-function Events() {
-  const { t } = useI18n();
-  const [name, setName] = useState('');
-  return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void staffApi('/api/events', {
-          method: 'POST',
-          body: JSON.stringify({ name, mode: 'jukebox' }),
-        })
-          .then(() => toast.success(t('staff.startEvent')))
-          .catch((error: unknown) => toast.error(error instanceof Error ? error.message : t('staff.events')));
-      }}
-    >
-      <input className="min-h-12 rounded-xl bg-stone-900 px-3" value={name} onChange={(event) => setName(event.target.value)} />
-      <Button type="submit">{t('staff.startEvent')}</Button>
-    </form>
   );
 }

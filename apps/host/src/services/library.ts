@@ -107,6 +107,14 @@ export class LibraryService {
     if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
       throw new HttpError(400, 'VALIDATION', 'Path is not a directory on the host');
     }
+    const key = rootKey(resolved);
+    for (const root of this.listRoots()) {
+      const other = rootKey(root.path);
+      if (other === key) return this.listRoots().find((item) => item.id === root.id)!;
+      if (key.startsWith(`${other}${path.sep}`) || other.startsWith(`${key}${path.sep}`)) {
+        throw new HttpError(409, 'CONFLICT', 'That folder overlaps a library root that is already added');
+      }
+    }
     const info = this.db
       .prepare(
         `INSERT INTO library_roots(path, label, kind, enabled) VALUES (?, ?, ?, 1)
@@ -154,6 +162,61 @@ export class LibraryService {
     };
     watcher.on('add', schedule).on('change', schedule).on('unlink', schedule);
     this.watchers.set(id, watcher);
+  }
+
+  async indexFile(rootId: number, file: string): Promise<number | null> {
+    const root = this.db.prepare('SELECT * FROM library_roots WHERE id = ?').get(rootId) as
+      | { id: number; path: string }
+      | undefined;
+    if (!root) return null;
+    await this.ingest(root.id, root.path, file);
+    const rel = relativeParts(root.path, file).relPath;
+    const row = this.db.prepare('SELECT id FROM tracks WHERE root_id = ? AND rel_path = ?').get(rootId, rel) as
+      | { id: number }
+      | undefined;
+    return row?.id ?? null;
+  }
+
+  duplicates(query: { title?: string; artist?: string; sha256?: string; exceptId?: number }): {
+    likely: boolean;
+    matches: { id: number; title: string; artist: string; album: string; relPath: string }[];
+  } {
+    const sha = query.sha256?.trim().toLowerCase() ?? '';
+    const title = query.title?.trim().toLocaleLowerCase('hr') ?? '';
+    const artist = query.artist?.trim().toLocaleLowerCase('hr') ?? '';
+    const rows = this.db
+      .prepare(
+        `SELECT id, title, artist, album, rel_path, sha256 FROM tracks WHERE missing = 0`,
+      )
+      .all() as { id: number; title: string; artist: string; album: string; rel_path: string; sha256: string | null }[];
+    const matches = rows.filter((row) => {
+      if (query.exceptId && row.id === query.exceptId) return false;
+      if (sha && row.sha256 === sha) return true;
+      if (!title) return false;
+      const sameTitle = (row.title || '').toLocaleLowerCase('hr') === title;
+      if (!sameTitle) return false;
+      if (!artist) return true;
+      return (row.artist || '').toLocaleLowerCase('hr') === artist;
+    });
+    const limited = matches.slice(0, 20).map((row) => ({
+      id: row.id,
+      title: row.title || '',
+      artist: row.artist || '',
+      album: row.album,
+      relPath: row.rel_path,
+    }));
+    const likely = limited.some((row) => {
+      const source = matches.find((item) => item.id === row.id);
+      if (!source) return false;
+      if (sha && source.sha256 === sha) return true;
+      return Boolean(
+        title &&
+          artist &&
+          (source.title || '').toLocaleLowerCase('hr') === title &&
+          (source.artist || '').toLocaleLowerCase('hr') === artist,
+      );
+    });
+    return { likely, matches: limited };
   }
 
   async scanMany(ids: number[]): Promise<void> {
@@ -514,8 +577,9 @@ export class LibraryService {
   }
 
   folderTaken(name: string): boolean {
-    const row = this.db.prepare('SELECT id FROM upload_folders WHERE folder_name = ? COLLATE NOCASE').get(name);
-    return Boolean(row);
+    const key = name.toLocaleLowerCase('hr');
+    const rows = this.db.prepare('SELECT folder_name FROM upload_folders').all() as { folder_name: string }[];
+    return rows.some((row) => row.folder_name.toLocaleLowerCase('hr') === key);
   }
 
   bindFolder(userId: string, folderName: string): void {
@@ -566,7 +630,7 @@ export class LibraryService {
 
   deleteTrack(trackId: number): void {
     this.db.prepare('DELETE FROM uploads WHERE track_id = ?').run(trackId);
-    this.db.prepare('DELETE FROM tracks WHERE id = ?').run(trackId);
+    this.db.prepare('UPDATE tracks SET missing = 1 WHERE id = ?').run(trackId);
   }
 
   listUploadFolders(
@@ -603,8 +667,8 @@ function childFolder(relDir: string, parent: string): string | null {
 export function toFtsQuery(q: string): string | null {
   const terms = q
     .normalize('NFC')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .split(/\s+/)
-    .map((term) => term.replace(/["*^():]/g, '').trim())
     .filter((term) => term.length > 0 && !/^(AND|OR|NOT)$/i.test(term));
   if (terms.length === 0) return null;
   return terms.map((term) => `${term}*`).join(' ');
@@ -623,6 +687,11 @@ export function decodeAlbumKey(id: string): { artist: string; album: string } | 
   } catch {
     return null;
   }
+}
+
+function rootKey(folder: string): string {
+  const resolved = path.resolve(folder);
+  return process.platform === 'win32' ? resolved.toLocaleLowerCase('en-US') : resolved;
 }
 
 export function presentTrack(row: TrackRow) {

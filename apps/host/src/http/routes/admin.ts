@@ -4,7 +4,7 @@ import { sha256 } from '../../util/hash.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { HostContext } from '../../context.js';
-import type { SettingKey, Settings } from '../../services/settings.js';
+import { SETTING_DEFAULTS, type SettingKey, type Settings } from '../../services/settings.js';
 import { HttpError } from '../errors.js';
 
 export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): void {
@@ -102,16 +102,68 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
       sponsorRotationSeconds: 'sponsor_rotation_seconds',
       retentionDays: 'retention_days',
       ledgerHashChain: 'ledger_hash_chain',
+      queueSkipEnabled: 'queue_skip_enabled',
+      queueSkipPriceMinor: 'queue_skip_price_minor',
+      tvShowNowPlaying: 'tv_show_now_playing',
+      tvShowQueue: 'tv_show_queue',
+      tvShowQr: 'tv_show_qr',
+      tvShowSponsors: 'tv_show_sponsors',
+      tvShowProducts: 'tv_show_products',
+      listenPort: 'listen_port',
+      volume: 'volume',
+      defaultLocale: 'default_locale',
+      currency: 'currency',
+      venueName: 'venue_name',
+      explicitFilter: 'explicit_filter',
+      guestsCanQueue: 'guests_can_queue',
+      guestsCanSkip: 'guests_can_skip',
     };
     for (const [field, key] of Object.entries(map)) {
       if (field in body) ctx.settings.set(key, body[field as keyof typeof body] as Settings[SettingKey]);
     }
     if (body.uploadsRootPath) ctx.settings.setRaw('uploads_root_path', body.uploadsRootPath);
+    if (body.radioCountries) {
+      const countries = body.radioCountries.map((code) => code.toUpperCase());
+      ctx.settings.set('radio_countries', countries);
+      const builtin = ctx.db
+        .prepare(`SELECT id, config FROM radio_sources WHERE is_builtin = 1 AND type = 'radio_browser'`)
+        .all() as { id: number; config: string }[];
+      for (const source of builtin) {
+        const config = JSON.parse(source.config) as Record<string, unknown>;
+        if (typeof config.countrycode !== 'string') continue;
+        config.countrycode = countries[0];
+        config.countries = countries;
+        ctx.db.prepare('UPDATE radio_sources SET config = ? WHERE id = ?').run(JSON.stringify(config), source.id);
+      }
+    }
     ctx.hub.broadcast({
       type: 'settings.updated',
-      settingsPublic: { partyMode: ctx.settings.get('party_mode'), joinLocked: ctx.settings.get('join_locked') },
+      settingsPublic: {
+        partyMode: ctx.settings.get('party_mode'),
+        joinLocked: ctx.settings.get('join_locked'),
+        skipEnabled: ctx.settings.get('queue_skip_enabled') && ctx.settings.get('queue_skip_price_minor') > 0,
+        skipPriceMinor: ctx.settings.get('queue_skip_price_minor'),
+      },
     });
+    if (body.volume != null) await ctx.player.setVolume(body.volume);
+    if (body.outputDeviceName) await ctx.output.select(body.outputDeviceName);
+    if (body.currency) ctx.settings.set('currency', body.currency.toUpperCase());
     ctx.queue.publish();
+    const restartRequired = body.listenPort != null || body.httpsEnabled != null;
+    return { ...settingsView(ctx), restartRequired };
+  });
+
+  app.post('/api/admin/restart', { config: { auth: 'admin' } }, async () => {
+    if (process.env.VITEST) return { ok: true, deferred: true };
+    setTimeout(() => process.exit(0), 300);
+    return { ok: true, restarting: true };
+  });
+
+  app.post('/api/admin/reset', { config: { auth: 'admin' } }, async (request) => {
+    z.object({ confirm: z.literal('RESET') }).parse(request.body);
+    for (const [key, value] of Object.entries(SETTING_DEFAULTS)) {
+      ctx.settings.set(key as SettingKey, value as Settings[SettingKey]);
+    }
     return settingsView(ctx);
   });
 
@@ -127,6 +179,19 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
   app.post('/api/admin/users/:id/unban', { config: { auth: 'admin' } }, async (request) => {
     const params = z.object({ id: z.string().min(1) }).parse(request.params);
     ctx.queue.setBanned(params.id, false);
+    return { ok: true };
+  });
+
+  app.get('/api/admin/users/:id/history', { config: { auth: 'admin' } }, async (request) => {
+    const params = z.object({ id: z.string().min(1) }).parse(request.params);
+    return ctx.auth.userHistory(params.id);
+  });
+
+  app.post('/api/admin/users/:id/pin', { config: { auth: 'admin' } }, async (request) => {
+    const params = z.object({ id: z.string().min(1) }).parse(request.params);
+    const body = z.object({ pin: z.string().regex(/^\d{6}$/) }).parse(request.body);
+    ctx.auth.setGuestPin(params.id, body.pin);
+    ctx.audit.write('admin', 'user.pin_reset', { id: params.id });
     return { ok: true };
   });
 
@@ -228,6 +293,32 @@ function settingsView(ctx: HostContext) {
     guestsCanChangeVolume: ctx.settings.get('guests_can_change_volume'),
     radioWeeklyRefetch: ctx.settings.get('radio_weekly_refetch'),
     httpsEnabled: ctx.settings.get('https_enabled'),
+    adminLanAccess: ctx.settings.get('admin_lan_access'),
+    joinApproval: ctx.settings.get('join_approval'),
+    queueSkipEnabled: ctx.settings.get('queue_skip_enabled'),
+    queueSkipPriceMinor: ctx.settings.get('queue_skip_price_minor'),
+    radioCountries: ctx.settings.get('radio_countries'),
+    tvShowNowPlaying: ctx.settings.get('tv_show_now_playing'),
+    tvShowQueue: ctx.settings.get('tv_show_queue'),
+    tvShowQr: ctx.settings.get('tv_show_qr'),
+    tvShowSponsors: ctx.settings.get('tv_show_sponsors'),
+    tvShowProducts: ctx.settings.get('tv_show_products'),
+    waiterMaxDiscountPct: ctx.settings.get('waiter_max_discount_pct'),
+    waitersControlQueue: ctx.settings.get('waiters_control_queue'),
+    ordersRequireAccept: ctx.settings.get('orders_require_accept'),
+    allowOrderingWithoutTable: ctx.settings.get('allow_ordering_without_table'),
+    currency: ctx.settings.get('currency'),
+    venueName: ctx.settings.get('venue_name'),
+    listenPort: ctx.settings.get('listen_port'),
+    volume: ctx.settings.get('volume'),
+    outputDeviceName: ctx.settings.get('output_device_name'),
+    defaultLocale: ctx.settings.get('default_locale'),
+    explicitFilter: ctx.settings.get('explicit_filter'),
+    guestsCanQueue: ctx.settings.get('guests_can_queue'),
+    guestsCanSkip: ctx.settings.get('guests_can_skip'),
+    uploadsRoot: ctx.settings.raw('uploads_root_path'),
+    dataDir: ctx.paths.dataDir,
+    backupsDir: ctx.paths.backupsDir,
   };
 }
 

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,15 @@ import { assertFreeDisk, sanitiseFileName, sanitiseName } from '../src/services/
 import { bearer, prepareHost } from './session.js';
 
 const fixtures = path.resolve(import.meta.dirname, 'fixtures/audio');
+
+function ffmpegOnPath(): boolean {
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 describe('streaming and uploads', () => {
   const dirs: string[] = [];
@@ -108,9 +118,13 @@ describe('streaming and uploads', () => {
     const stale = await app.inject({ method: 'GET', url: `/api/stream/${trackId}?st=${expired}` });
     expect(stale.statusCode).toBe(401);
     const transcoded = await app.inject({ method: 'GET', url: `/api/stream/${trackId}?transcode=1`, headers: admin });
-    expect(transcoded.statusCode).toBe(200);
-    expect(transcoded.headers['content-type']).toContain('audio/mpeg');
-    expect(transcoded.rawPayload.length).toBeGreaterThan(32);
+    if (ffmpegOnPath()) {
+      expect(transcoded.statusCode).toBe(200);
+      expect(transcoded.headers['content-type']).toContain('audio/mpeg');
+      expect(transcoded.rawPayload.length).toBeGreaterThan(32);
+    } else {
+      expect(transcoded.statusCode).toBe(501);
+    }
   });
 
   it('stores an upload in the guest folder and rejects junk', async () => {

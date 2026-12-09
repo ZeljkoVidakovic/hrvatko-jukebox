@@ -69,10 +69,21 @@ export interface Settings {
   sponsor_rotation_seconds: number;
   retention_days: number;
   ledger_hash_chain: boolean;
+  queue_skip_enabled: boolean;
+  queue_skip_price_minor: number;
+  radio_countries: string[];
+  tv_show_now_playing: boolean;
+  tv_show_queue: boolean;
+  tv_show_qr: boolean;
+  tv_show_sponsors: boolean;
+  tv_show_products: boolean;
+  explicit_filter: boolean;
+  guests_can_queue: boolean;
+  guests_can_skip: boolean;
 }
 
 export const SETTING_DEFAULTS: Settings = {
-  party_mode: 'personal',
+  party_mode: 'party',
   per_user_limit: null,
   allow_guest_uploads: true,
   max_upload_mb: 100,
@@ -139,6 +150,17 @@ export const SETTING_DEFAULTS: Settings = {
   sponsor_rotation_seconds: 8,
   retention_days: 90,
   ledger_hash_chain: true,
+  queue_skip_enabled: false,
+  queue_skip_price_minor: 0,
+  radio_countries: ['HR'],
+  tv_show_now_playing: true,
+  tv_show_queue: true,
+  tv_show_qr: true,
+  tv_show_sponsors: true,
+  tv_show_products: true,
+  explicit_filter: false,
+  guests_can_queue: true,
+  guests_can_skip: true,
 };
 
 export type SettingKey = keyof Settings;

@@ -28,3 +28,22 @@ body {
   background: #140e09;
   color: #f6edd8;
 }
+
+.tv-progress {
+  transition: width 1s linear;
+}
+
+.tv-rise {
+  animation: tv-rise 700ms ease;
+}
+
+@keyframes tv-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

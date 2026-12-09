@@ -1,5 +1,7 @@
 {
   "owed": "Duguje",
   "charges": "Zaduženja",
-  "payments": "Uplate"
+  "payments": "Uplate",
+  "skips": "Preskakanja u redu",
+  "tables": "Stolovi"
 }

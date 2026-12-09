@@ -1,7 +1,11 @@
 {
-  "privacy": "Diese Jukebox speichert deinen Namen auf dem Rechner des Gastgebers. Der Inhaber kann ihn löschen.",
+  "privacy": "Diese Jukebox speichert Ihren Namen auf dem Host-Computer. Der Besitzer kann ihn löschen.",
   "notFiscal": "Not a fiscal receipt — Ovo nije fiskalni račun",
   "back": "Zurück",
   "light": "Hell",
-  "dark": "Dunkel"
+  "dark": "Dunkel",
+  "save": "Speichern",
+  "copy": "Link kopieren",
+  "copied": "Kopiert",
+  "loading": "Wird geladen"
 }

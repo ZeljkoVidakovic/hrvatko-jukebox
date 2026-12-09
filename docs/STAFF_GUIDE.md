@@ -14,6 +14,10 @@ Hrvatko Jukebox can run a night as a jukebox, a bar tab, or both. Cash and tabs 
 8. Close the event when the room is done. Open tabs can block the close until you settle them or force-close, which writes the remainder off. A backup file is written next to the database.
 9. The report’s charges minus payments equals what is still owed. Waiters should only be shown their own cash. Give the numbers to the fiscal POS. Do not hand the PDF to a guest as a receipt.
 
+## Who does what
+
+The admin, on the host PC, runs the first-time setup: venue name, admin password, and the music folder. Settings then holds more folders, the uploads folder, the port, HTTPS, currency, guest permissions, and backup or reset. A change to the port or HTTPS asks for a restart. The floor plan has Indoor and Outdoor. Tables drawn there are the tables guests join. Staff → Floor shows whether a table is free, occupied, or has an open order. Guests sign up with a username and a 6-digit PIN. Forgot PIN is an admin reset. Waiters sign in at `/staff` with their name and PIN and work orders, the floor, and the inbox. Songs are only the files in the library folders and the files guests upload. `/tv?screen=queue|menu|sponsors|mixed` is the bar television.
+
 ## Hrvatski
 
 1. Na računalu domaćina otvori aplikaciju i postavi lozinku vlasnika. Nema zadane lozinke.
@@ -25,3 +29,5 @@ Hrvatko Jukebox can run a night as a jukebox, a bar tab, or both. Cash and tabs 
 7. Jelovnik i stolovi nisu obavezni. Narudžba pamti cijenu s jelovnika u trenutku slanja.
 8. Zatvori događaj kad je kraj. Otvoreni računi mogu zaustaviti zatvaranje dok ih ne podmiriš ili prisilno zatvoriš, što ostatak otpisuje. Uz bazu se sprema kopija.
 9. Zaduženja minus uplate u izvještaju jesu ono što je još otvoreno. Konobar vidi samo svoju gotovinu. Brojeve prepiši u fiskalnu blagajnu. PDF nije račun za gosta.
+
+Admin na računalu domaćina prvi put upisuje ime lokala, lozinku i mapu glazbe. Postavke drže još mapa, prijenose, port, HTTPS, valutu i dopuštenja gostiju. Port i HTTPS traže ponovno pokretanje. Tlocrt ima Unutra i Vani. Stolovi s tlocrta su stolovi za narudžbe. Gost se prijavi korisničkim imenom i PIN-om od 6 znamenki. Zaboravljen PIN resetira admin. Konobar radi na `/staff`. Pjesme dolaze samo iz mapa knjižnice i iz datoteka koje gost prenese. Televizor je `/tv?screen=queue|menu|sponsors|mixed`.

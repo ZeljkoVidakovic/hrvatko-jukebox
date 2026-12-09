@@ -5,10 +5,11 @@ export function sanitiseName(input: string, maxLength: number): string {
     .normalize('NFC')
     .replace(/[^\p{L}\p{N} _. -]/gu, '_')
     .replace(/ +/g, ' ')
+    .replace(/^[\s.]+/g, '')
     .trim()
     .replace(/[ .]+$/g, '');
-  let name = cleaned.slice(0, maxLength).replace(/[ .]+$/g, '');
-  if (!name) name = 'Guest';
+  let name = cleaned.slice(0, maxLength).replace(/[ .]+$/g, '').replace(/^[\s.]+/g, '');
+  if (!name || name.toLowerCase() === 'tmp') name = 'Guest';
   if (RESERVED.test(name)) name = `${name}_`.slice(0, maxLength);
   return name;
 }

@@ -45,7 +45,7 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env, override?: Pa
     path.join(home, 'Music', 'HrvatkoJukebox', 'Uploads');
   const mpvSocket =
     process.platform === 'win32'
-      ? '\\\\.\\pipe\\hrvatko-jukebox-mpv'
+      ? `\\\\.\\pipe\\hrvatko-jukebox-mpv-${process.pid}-${Math.random().toString(36).slice(2, 8)}`
       : path.join(dataDir, 'mpv.sock');
   const here = path.dirname(fileURLToPath(import.meta.url));
   const webCandidate = path.resolve(here, '../../web/dist');

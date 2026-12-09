@@ -38,6 +38,7 @@ describe('library', () => {
     expect(toFtsQuery('  cesaric  ')).toBe('cesaric*');
     expect(toFtsQuery('')).toBeNull();
     expect(toFtsQuery('ars* AND (drop)')).toBe('ars* drop*');
+    expect(toFtsQuery('zzzz-no-such-track')).toBe('zzzz* no* such* track*');
   });
 
   it('scans mixed files, searches without diacritics, and browses folders', async () => {

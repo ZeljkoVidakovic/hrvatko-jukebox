@@ -5,6 +5,16 @@ export interface SavedHost {
   joinToken: string;
 }
 
+/** Asks the Android speaker plugin to keep audio going with the screen off. No-op in the browser. */
+export async function startScreenOffSpeaker(hostUrl: string, bridgeToken: string, deviceName: string): Promise<void> {
+  if (!isNativeApp()) return;
+  const cap = (globalThis as { Capacitor?: { Plugins?: Record<string, { start?: (body: unknown) => Promise<unknown> }> } })
+    .Capacitor;
+  const plugin = cap?.Plugins?.BridgePlayer;
+  if (!plugin?.start) return;
+  await plugin.start({ hostUrl, bridgeToken, deviceName });
+}
+
 export function isNativeApp(): boolean {
   const cap = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
   return Boolean(cap?.isNativePlatform?.());

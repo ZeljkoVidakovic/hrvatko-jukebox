@@ -1,5 +1,7 @@
 {
   "owed": "Offen",
-  "charges": "Posten",
-  "payments": "Zahlungen"
+  "charges": "Belastungen",
+  "payments": "Zahlungen",
+  "skips": "Warteschlangen-Sprünge",
+  "tables": "Tische"
 }

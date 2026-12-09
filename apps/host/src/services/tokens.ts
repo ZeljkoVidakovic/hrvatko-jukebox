@@ -318,6 +318,7 @@ export class TokenService {
   }
 
   listPurchases(status?: string) {
+    const normalised = status === 'pending' ? 'requested' : status;
     const party = currentParty(this.db);
     if (!party) return [];
     const rows = this.db
@@ -325,7 +326,7 @@ export class TokenService {
         `SELECT p.*, u.nickname FROM token_purchases p JOIN users u ON u.id = p.user_id
          WHERE p.party_id = ? AND (? IS NULL OR p.status = ?) ORDER BY p.requested_at DESC`,
       )
-      .all(party.id, status ?? null, status ?? null) as Record<string, unknown>[];
+      .all(party.id, normalised ?? null, normalised ?? null) as Record<string, unknown>[];
     return rows;
   }
 

@@ -1,4 +1,20 @@
 {
   "tab": "Tab",
-  "order": "Order"
+  "order": "Order",
+  "menu": "Menu",
+  "featured": "Featured",
+  "inStock": "In stock",
+  "note": "Note for the kitchen",
+  "sent": "Order sent",
+  "checkout": "Send order",
+  "host": "Approve",
+  "requestBill": "Request bill",
+  "openTable": "Open a table",
+  "joinTable": "Join table",
+  "tokens": "Song tokens",
+  "balance": "Your tokens",
+  "waiting": "Waiting for staff",
+  "help": "Help",
+  "sponsor": "Sponsor",
+  "table": "Table"
 }

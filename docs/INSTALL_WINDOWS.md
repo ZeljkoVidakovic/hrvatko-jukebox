@@ -2,7 +2,7 @@
 
 The host is a Windows 11 PC on the same Wi-Fi as the phones. Nothing is stored in the cloud. The installer puts the program in `C:\Program Files\HrvatkoJukebox`. The database, artwork, radio icons, logs, and config stay in `%APPDATA%\HrvatkoJukebox` and are kept across upgrades and uninstall.
 
-The installer is built with `pnpm package:win -- --iscc`, on Windows or on Linux (ISCC under Wine). Version 0.2.0 was compiled on Linux and its packaged host was started with the bundled Windows `node.exe` under Wine; it has not yet been run on a real Windows 11 PC. Screenshot slots below are empty on purpose.
+The installer is built with `pnpm package:win -- --iscc`, on Windows or on Linux (ISCC under Wine). The package version is 0.4.0 (`HrvatkoJukebox-Setup-0.4.0.exe`). This checkout did not compile that exe. It has not yet been run on a real Windows 11 PC. Screenshot slots below are empty on purpose.
 
 ## What you need
 

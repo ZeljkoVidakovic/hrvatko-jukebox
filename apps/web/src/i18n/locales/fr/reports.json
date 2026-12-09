@@ -1,5 +1,7 @@
 {
   "owed": "Dû",
   "charges": "Additions",
-  "payments": "Paiements"
+  "payments": "Paiements",
+  "skips": "Passages de file",
+  "tables": "Tables"
 }

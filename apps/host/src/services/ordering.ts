@@ -215,7 +215,18 @@ export class OrderingService {
   place(actor: Actor, input: { tableSessionId?: number; note?: string; items: { productId: number; qty: number; note?: string }[] }, idempotencyKey: string | null): { orderId: number; totalMinor: number } {
     const partyId = this.partyId();
     if (!actor.userId && !actor.staffId) throw new HttpError(401, 'UNAUTHORIZED', 'Join the party first');
-    const session = input.tableSessionId ? this.session(input.tableSessionId) : undefined;
+    let session = input.tableSessionId ? this.session(input.tableSessionId) : undefined;
+    if (!session && actor.userId) {
+      const seated = this.db
+        .prepare(
+          `SELECT ts.id FROM table_members tm
+           JOIN table_sessions ts ON ts.id = tm.table_session_id
+           WHERE tm.user_id = ? AND tm.status = 'approved' AND ts.status = 'open'
+           ORDER BY ts.id DESC LIMIT 1`,
+        )
+        .get(actor.userId) as { id: number } | undefined;
+      if (seated) session = this.session(seated.id);
+    }
     if (session && session.status !== 'open') throw new HttpError(409, 'CONFLICT', 'That table is not open');
     if (!session && !this.settings.event('allow_ordering_without_table') && !actor.staffId) {
       throw new HttpError(403, 'FORBIDDEN', 'Join a table before ordering');
@@ -230,9 +241,19 @@ export class OrderingService {
     }
     const zone = this.settings.get('timezone');
     const now = Date.now();
+    const merged = new Map<number, number>();
+    for (const item of input.items) merged.set(item.productId, (merged.get(item.productId) ?? 0) + item.qty);
     const lines = input.items.map((item) => {
       const product = this.catalog.product(item.productId);
       if (product.archived || product.available !== 1) throw new HttpError(409, 'STOCK', 'That item is sold out');
+      const asked = merged.get(item.productId) ?? item.qty;
+      if (product.stock_mode === 'count' && product.stock_count != null && asked > product.stock_count) {
+        throw new HttpError(409, 'STOCK', 'Not enough in stock', {
+          productId: product.id,
+          available: product.stock_count,
+          requested: asked,
+        });
+      }
       const price = effectivePrice(product, now, zone);
       return { product, qty: item.qty, note: item.note ?? null, unit: price.priceMinor, promo: price.promo };
     });
@@ -252,7 +273,7 @@ export class OrderingService {
         .get(session!.id) as { n: number };
       if (members.n > seats.seats) throw new HttpError(409, 'TABLE_FULL', 'This table is full');
     }
-    const actorRef: LedgerActor = { type: actor.staffId ? 'staff' : 'guest', id: actor.staffId ?? actor.userId };
+    const actorRef: LedgerActor = { type: actor.staffId ? actor.role : 'guest', id: actor.staffId ?? actor.userId };
     const autoAccept = !this.settings.event('orders_require_accept') || Boolean(actor.staffId);
     const run = this.db.transaction(() => {
       for (const line of lines) this.catalog.decrementStock(line.product.id, line.qty);
@@ -322,24 +343,29 @@ export class OrderingService {
         const charge = this.db
           .prepare(`SELECT id, created_by FROM charges WHERE ref_type = 'order' AND ref_id = ? AND voided_at IS NULL`)
           .get(String(orderId)) as { id: number; created_by: string | null } | undefined;
-        if (charge && charge.created_by !== actor.id && order.placed_by_staff !== actor.id) {
+        const own = charge?.created_by === actor.id || order.placed_by_staff === actor.id;
+        if (order.status === 'served' || !own) {
           throw new HttpError(403, 'FORBIDDEN', 'You can only void your own entries');
         }
       }
-      this.db
-        .prepare(
-          `UPDATE orders SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?, cancel_reason = ? WHERE id = ?`,
-        )
-        .run(now, actor.id, reason, orderId);
-      const charge = this.db
-        .prepare(`SELECT id FROM charges WHERE ref_type = 'order' AND ref_id = ? AND voided_at IS NULL`)
-        .get(String(orderId)) as { id: number } | undefined;
-      if (charge) this.ledger.voidCharge(charge.id, actor, reason);
-      const items = this.db.prepare('SELECT product_id, qty FROM order_items WHERE order_id = ?').all(orderId) as {
-        product_id: number;
-        qty: number;
-      }[];
-      for (const item of items) this.catalog.restock(item.product_id, item.qty);
+      const run = this.db.transaction(() => {
+        this.db
+          .prepare(
+            `UPDATE orders SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?, cancel_reason = ? WHERE id = ?`,
+          )
+          .run(now, actor.id, reason, orderId);
+        const charge = this.db
+          .prepare(`SELECT id FROM charges WHERE ref_type = 'order' AND ref_id = ? AND voided_at IS NULL`)
+          .get(String(orderId)) as { id: number } | undefined;
+        if (charge) this.ledger.voidCharge(charge.id, actor, reason);
+        const items = this.db.prepare('SELECT product_id, qty, delivered_qty FROM order_items WHERE order_id = ?').all(orderId) as {
+          product_id: number;
+          qty: number;
+          delivered_qty: number | null;
+        }[];
+        for (const item of items) this.catalog.restock(item.product_id, item.delivered_qty ?? item.qty);
+      });
+      run();
     } else if (action === 'accept') {
       if (order.status !== 'new') throw new HttpError(409, 'CONFLICT', 'Order is not new');
       this.db.prepare(`UPDATE orders SET status = 'accepted', accepted_at = ?, accepted_by = ? WHERE id = ?`).run(now, actor.id, orderId);
@@ -361,6 +387,78 @@ export class OrderingService {
         tableSessionId: order.table_session_id,
       });
     }
+  }
+
+  deliver(orderId: number, lines: { itemId: number; qty: number }[], actor: LedgerActor): { totalMinor: number } {
+    const order = this.order(orderId);
+    if (order.status === 'cancelled') throw new HttpError(409, 'CONFLICT', 'That order is cancelled');
+    if (actor.type === 'guest') throw new HttpError(403, 'FORBIDDEN', 'Staff record what was delivered');
+    const now = Date.now();
+    const run = this.db.transaction(() => {
+      const items = this.db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(orderId) as {
+        id: number;
+        product_id: number;
+        qty: number;
+        delivered_qty: number | null;
+        unit_price_minor: number;
+      }[];
+      let total = 0;
+      for (const item of items) {
+        const spec = lines.find((line) => line.itemId === item.id);
+        const delivered = spec ? spec.qty : (item.delivered_qty ?? item.qty);
+        if (!Number.isInteger(delivered) || delivered < 0 || delivered > item.qty) {
+          throw new HttpError(400, 'VALIDATION', 'Delivered quantity is out of range');
+        }
+        const previous = item.delivered_qty == null ? item.qty : item.delivered_qty;
+        const delta = previous - delivered;
+        if (delta > 0) this.catalog.restock(item.product_id, delta);
+        if (delta < 0) this.catalog.decrementStock(item.product_id, -delta);
+        this.db
+          .prepare('UPDATE order_items SET delivered_qty = ?, line_total_minor = ? WHERE id = ?')
+          .run(delivered, item.unit_price_minor * delivered, item.id);
+        total += item.unit_price_minor * delivered;
+      }
+      this.db
+        .prepare(
+          `UPDATE orders SET total_minor = ?, served_at = coalesce(served_at, ?), served_by = coalesce(served_by, ?),
+           status = 'served' WHERE id = ?`,
+        )
+        .run(total, now, actor.id, orderId);
+      const charge = this.db
+        .prepare(`SELECT id, amount_minor FROM charges WHERE ref_type = 'order' AND ref_id = ? AND voided_at IS NULL`)
+        .get(String(orderId)) as { id: number; amount_minor: number } | undefined;
+      if (charge && charge.amount_minor !== total) {
+        this.ledger.voidCharge(charge.id, actor, 'partial delivery');
+        if (total > 0) {
+          this.ledger.charge({
+            tabId: order.tab_id,
+            kind: 'order',
+            userId: order.user_id,
+            refType: 'order',
+            refId: String(orderId),
+            description: `Order #${orderId} delivered`,
+            qty: 1,
+            amountMinor: total,
+            actor,
+          });
+        }
+      }
+      return total;
+    });
+    const totalMinor = run();
+    this.hub.broadcast(
+      { type: 'order.updated', orderId, status: 'served', tableSessionId: order.table_session_id },
+      'staff',
+    );
+    if (order.user_id) {
+      this.hub.send(order.user_id, {
+        type: 'order.updated',
+        orderId,
+        status: 'served',
+        tableSessionId: order.table_session_id,
+      });
+    }
+    return { totalMinor };
   }
 
   requestBill(actor: Actor, tabId: number): void {

@@ -76,6 +76,17 @@ export class SponsorService {
     private readonly hub: LiveHub,
   ) {}
 
+  forScreen() {
+    const rows = this.db.prepare('SELECT * FROM sponsors').all() as SponsorRow[];
+    return eligibleSponsors(rows, Date.now(), this.settings.get('timezone'), new Map()).map((row) => ({
+      id: row.id,
+      name: row.name,
+      linkUrl: row.link_url,
+      image: row.image_file ? `/api/sponsor-image/${row.id}` : null,
+      weight: row.weight,
+    }));
+  }
+
   active(isStaff: boolean) {
     if (isStaff) return [];
     const party = currentParty(this.db);
@@ -92,7 +103,7 @@ export class SponsorService {
       id: row.id,
       name: row.name,
       linkUrl: row.link_url,
-      image: `/api/sponsor-image/${row.id}`,
+      image: row.image_file ? `/api/sponsor-image/${row.id}` : null,
       alt: row.alt_i18n ? (JSON.parse(row.alt_i18n) as I18nMap) : {},
       weight: row.weight,
       rotationSeconds: this.settings.get('sponsor_rotation_seconds'),

@@ -1,5 +1,7 @@
 {
   "owed": "Do zapłaty",
-  "charges": "Naliczenia",
-  "payments": "Wpłaty"
+  "charges": "Obciążenia",
+  "payments": "Wpłaty",
+  "skips": "Przeskoki kolejki",
+  "tables": "Stoliki"
 }

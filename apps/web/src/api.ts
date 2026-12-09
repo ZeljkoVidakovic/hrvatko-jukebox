@@ -15,6 +15,10 @@ export function adminToken(): string | null {
   return localStorage.getItem('hj.adminToken');
 }
 
+export function newIdempotencyKey(): string {
+  return crypto.randomUUID();
+}
+
 export function staffToken(): string | null {
   return localStorage.getItem('hj.staffToken');
 }

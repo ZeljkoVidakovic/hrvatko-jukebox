@@ -13,11 +13,33 @@ const folderQuery = z.object({
 const browseQuery = z.object({ path: z.string().optional() });
 
 function guestScope(ctx: HostContext, request: { isAdmin: boolean; staffId: string | null; userId: string | null }) {
-  if (request.isAdmin || request.staffId) return null;
-  return ctx.sources.scopeForGuest(request.userId ?? '');
+  const parts: { sql: string; params: (string | number)[] }[] = [];
+  if (!request.isAdmin && !request.staffId) {
+    const guest = ctx.sources.scopeForGuest(request.userId ?? '');
+    if (guest) parts.push(guest);
+  }
+  if (ctx.settings.get('explicit_filter')) {
+    parts.push({
+      sql: "coalesce(t.genre,'') NOT LIKE '%explicit%' AND coalesce(t.title,'') NOT LIKE '%explicit%'",
+      params: [],
+    });
+  }
+  if (parts.length === 0) return null;
+  return { sql: parts.map((part) => `(${part.sql})`).join(' AND '), params: parts.flatMap((part) => part.params) };
 }
 
 export function registerLibraryRoutes(app: FastifyInstance, ctx: HostContext): void {
+  app.get('/api/library/duplicates', { config: { auth: 'user' } }, async (request) => {
+    const query = z
+      .object({
+        title: z.string().optional(),
+        artist: z.string().optional(),
+        sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
+      })
+      .parse(request.query);
+    return ctx.library.duplicates(query);
+  });
+
   app.get('/api/library/search', { config: { auth: 'user' } }, async (request) => {
     const query = searchQuerySchema.parse(request.query);
     const result = ctx.library.search(query.q, query.limit, query.offset, guestScope(ctx, request));

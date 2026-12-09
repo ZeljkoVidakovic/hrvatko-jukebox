@@ -77,6 +77,9 @@ export class CatalogService {
           .filter((product) => product.category_id === category.id)
           .map((product) => this.present(product, now, zone)),
       })),
+      uncategorised: visible
+        .filter((product) => product.category_id == null)
+        .map((product) => this.present(product, now, zone)),
     };
   }
 
@@ -130,6 +133,13 @@ export class CatalogService {
   }
 
   patch(id: number, fields: Record<string, unknown>): void {
+    for (const key of ['priceMinor', 'promoPriceMinor', 'stockCount', 'featuredRank', 'sort'] as const) {
+      const value = fields[key];
+      if (value == null) continue;
+      if (typeof value !== 'number' || !Number.isInteger(value)) {
+        throw new HttpError(400, 'VALIDATION', `${key} must be a whole number`);
+      }
+    }
     const current = this.product(id);
     const name = fields.name ? JSON.stringify(fields.name) : current.name_i18n;
     const description = fields.description ? JSON.stringify(fields.description) : current.description_i18n;
@@ -577,6 +587,8 @@ export class CatalogService {
       promoLabel: row.promo_label_i18n ? (JSON.parse(row.promo_label_i18n) as I18nMap) : null,
       available: row.available === 1,
       featured: featuredNow(row, now),
+      stockMode: row.stock_mode,
+      stockCount: row.stock_count,
       image: row.image_file ? `/api/product-image/${row.id}/full` : null,
     };
   }

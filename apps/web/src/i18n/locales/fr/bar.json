@@ -1,4 +1,20 @@
 {
   "tab": "Addition",
-  "order": "Commande"
+  "order": "Commande",
+  "menu": "Carte",
+  "featured": "En vedette",
+  "inStock": "En stock",
+  "note": "Note pour le bar",
+  "sent": "Commande envoyée",
+  "checkout": "Envoyer la commande",
+  "host": "Approuver",
+  "requestBill": "Demander l'addition",
+  "openTable": "Ouvrir une table",
+  "joinTable": "Rejoindre la table",
+  "tokens": "Jetons chanson",
+  "balance": "Vos jetons",
+  "waiting": "En attente du personnel",
+  "help": "Aide",
+  "sponsor": "Sponsor",
+  "table": "Table"
 }

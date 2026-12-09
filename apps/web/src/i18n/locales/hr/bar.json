@@ -1,4 +1,20 @@
 {
   "tab": "Račun",
-  "order": "Narudžba"
+  "order": "Narudžba",
+  "menu": "Jelovnik",
+  "featured": "Istaknuto",
+  "inStock": "Na zalihi",
+  "note": "Poruka za šank",
+  "sent": "Narudžba je poslana",
+  "checkout": "Pošalji narudžbu",
+  "host": "Odobri",
+  "requestBill": "Zatraži račun",
+  "openTable": "Otvori stol",
+  "joinTable": "Pridruži se stolu",
+  "tokens": "Žetoni za pjesme",
+  "balance": "Tvoji žetoni",
+  "waiting": "Čeka se osoblje",
+  "help": "Pomoć",
+  "sponsor": "Sponzor",
+  "table": "Stol"
 }

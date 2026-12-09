@@ -7,6 +7,11 @@ export type DB = Database.Database;
 
 export function openDatabase(dbPath: string): DB {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const pending = path.join(path.dirname(dbPath), 'restore-pending.db');
+  if (fs.existsSync(pending)) {
+    for (const suffix of ['', '-wal', '-shm']) fs.rmSync(dbPath + suffix, { force: true });
+    fs.renameSync(pending, dbPath);
+  }
   const db = new Database(dbPath);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');

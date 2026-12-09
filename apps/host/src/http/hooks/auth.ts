@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { HostContext } from '../../context.js';
 import { allows } from '../../services/permissions.js';
+import { isLoopback } from '../../util/ip.js';
 import { sendError } from '../errors.js';
 
 export interface RouteRecord {
@@ -10,9 +11,7 @@ export interface RouteRecord {
 }
 
 export function isLocalhost(ip: string | undefined): boolean {
-  if (!ip) return false;
-  const normalised = ip.replace(/^::ffff:/, '');
-  return normalised === '127.0.0.1' || normalised === '::1' || normalised === 'localhost';
+  return isLoopback(ip);
 }
 
 function bearer(request: FastifyRequest): string | undefined {
@@ -49,6 +48,9 @@ export function registerAuth(app: FastifyInstance, ctx: HostContext): void {
     request.isAdmin = role === 'admin' || role === 'owner';
     const capability = request.routeOptions.config.capability;
 
+    if ((role === 'admin' || role === 'owner') && !ctx.settings.get('admin_lan_access') && !isLocalhost(request.ip)) {
+      return sendError(reply, 403, 'FORBIDDEN', 'Admin sign-in is only allowed on this computer');
+    }
     if (auth === 'owner') {
       if (role !== 'owner') {
         return sendError(reply, role || user ? 403 : 401, role || user ? 'FORBIDDEN' : 'UNAUTHORIZED', 'Owner only');
