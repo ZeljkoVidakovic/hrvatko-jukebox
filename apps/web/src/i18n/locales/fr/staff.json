@@ -106,5 +106,6 @@
   "objUmbrella": "Parasol",
   "objSofa": "Canapé",
   "objWc": "Toilettes",
-  "objKitchen": "Cuisine"
+  "objKitchen": "Cuisine",
+  "tvLayout": "Chaque TV peut avoir sa propre disposition."
 }

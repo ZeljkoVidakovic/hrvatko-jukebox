@@ -106,5 +106,6 @@
   "objUmbrella": "Suncobran",
   "objSofa": "Sofa",
   "objWc": "Zahod",
-  "objKitchen": "Kuhinja"
+  "objKitchen": "Kuhinja",
+  "tvLayout": "Svaki TV može imati svoj raspored."
 }

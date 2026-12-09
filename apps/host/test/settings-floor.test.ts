@@ -70,5 +70,10 @@ describe('settings and floor plan', () => {
     );
     expect(seen?.tables.some((table) => table.label === '12')).toBe(true);
     expect(seen?.items.some((item) => item.kind === 'plant')).toBe(true);
+    const menu = await app.inject({ method: 'GET', url: '/api/tv?screen=menu' });
+    expect(menu.statusCode).toBe(200);
+    expect(menu.json().show.products).toBe(true);
+    expect(menu.json().show.queue).toBe(false);
+    expect(menu.json().screens.map((item: { id: string }) => item.id)).toEqual(['queue', 'menu', 'sponsors', 'mixed']);
   });
 });

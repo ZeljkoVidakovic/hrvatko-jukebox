@@ -287,6 +287,12 @@ export function SettingsForm() {
       </label>
       <div className="rounded-xl bg-stone-900 p-3">
         <p className="text-sm">{t('staff.tv')}</p>
+        <p className="text-sm text-stone-400">{t('staff.tvLayout')}</p>
+        {(['queue', 'menu', 'sponsors', 'mixed'] as const).map((screen) => (
+          <a key={screen} className="block min-h-12 break-all underline" href={`/tv?screen=${screen}`}>
+            {`/tv?screen=${screen}`}
+          </a>
+        ))}
         <p className="break-all text-sm">{`${location.origin}/tv`}</p>
         <Button
           tone="quiet"

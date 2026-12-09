@@ -39,7 +39,7 @@ export class EventService {
   publicVenue() {
     return {
       name: this.settings.get('venue_name'),
-      logoUrl: this.settings.get('venue_logo_file') ? '/api/venue/logo' : null,
+      logoUrl: this.settings.get('venue_logo_file') ? `/api/venue/logo/${this.settings.get('venue_logo_file')}` : null,
       currency: this.settings.get('currency'),
       defaultLocale: this.settings.get('default_locale'),
       reportLocale: this.settings.get('report_locale'),

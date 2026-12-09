@@ -106,5 +106,6 @@
   "objUmbrella": "Umbrella",
   "objSofa": "Sofa",
   "objWc": "Toilets",
-  "objKitchen": "Kitchen"
+  "objKitchen": "Kitchen",
+  "tvLayout": "Each TV can use its own layout."
 }

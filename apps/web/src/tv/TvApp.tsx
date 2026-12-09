@@ -23,8 +23,10 @@ interface TvPayload {
   venueName: string;
   partyName: string;
   currency: string;
+  logoUrl: string | null;
   joinUrl: string;
   qrSvg: string;
+  screen: string;
   nowPlaying: { track?: TvTrack } | null;
   playback: { positionMs: number; durationMs: number | null; state: string } | null;
   queue: TvItem[];
@@ -42,39 +44,58 @@ export function TvApp() {
 
   useEffect(() => {
     let stop = false;
+    let socket: WebSocket | null = null;
+    let retry: number | undefined;
+    let attempt = 0;
+    const screen = new URLSearchParams(location.search).get('screen');
+    const query = screen ? `?screen=${encodeURIComponent(screen)}` : '';
     const load = () => {
-      void fetch('/api/tv')
+      void fetch(`/api/tv${query}`)
         .then((res) => res.json())
         .then((body: TvPayload) => {
           if (!stop) setData(body);
         })
         .catch(() => undefined);
     };
-    load();
-    const poll = window.setInterval(load, 4000);
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const socket = new WebSocket(`${proto}://${location.host}/ws`);
-    socket.onopen = () => socket.send(JSON.stringify({ type: 'auth', role: 'tv' }));
-    socket.onmessage = (event) => {
-      const message = JSON.parse(String(event.data)) as {
-        type?: string;
-        positionMs?: number;
-        durationMs?: number | null;
-        state?: string;
+    const connect = () => {
+      if (stop) return;
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      socket = new WebSocket(`${proto}://${location.host}/ws`);
+      socket.onopen = () => {
+        attempt = 0;
+        socket?.send(JSON.stringify({ type: 'auth', role: 'tv' }));
       };
-      if (message.type === 'playback.tick') {
-        setTick({
-          positionMs: message.positionMs ?? 0,
-          durationMs: message.durationMs ?? null,
-          state: message.state ?? 'playing',
-        });
-      }
-      if (message.type === 'queue.updated' || message.type === 'state.snapshot') load();
+      socket.onmessage = (event) => {
+        const message = JSON.parse(String(event.data)) as {
+          type?: string;
+          positionMs?: number;
+          durationMs?: number | null;
+          state?: string;
+        };
+        if (message.type === 'playback.tick') {
+          setTick({
+            positionMs: message.positionMs ?? 0,
+            durationMs: message.durationMs ?? null,
+            state: message.state ?? 'playing',
+          });
+        }
+        if (message.type === 'queue.updated' || message.type === 'state.snapshot') load();
+      };
+      socket.onclose = () => {
+        if (stop) return;
+        const delay = Math.min(15_000, 800 * 2 ** attempt);
+        attempt += 1;
+        retry = window.setTimeout(connect, delay);
+      };
     };
+    load();
+    connect();
+    const poll = window.setInterval(load, 4000);
     return () => {
       stop = true;
       window.clearInterval(poll);
-      socket.close();
+      if (retry) window.clearTimeout(retry);
+      socket?.close();
     };
   }, []);
 
@@ -111,7 +132,10 @@ export function TvApp() {
   return (
     <main className="tv-root grid min-h-screen grid-cols-1 bg-[#0c0a09] text-amber-50 lg:grid-cols-[1.45fr_0.9fr]">
       <section className="flex flex-col justify-between gap-6 p-[4vh]">
-        <p className="text-[clamp(1.4rem,2.4vw,2.6rem)] tracking-[0.28em] text-amber-200/80 uppercase">{header}</p>
+        <div className="flex items-center gap-4">
+          {data.logoUrl ? <img alt="" src={absoluteUrl(data.logoUrl)} className="h-16 w-16 rounded-2xl object-cover" /> : null}
+          <p className="text-[clamp(1.4rem,2.4vw,2.6rem)] tracking-[0.28em] text-amber-200/80 uppercase">{header}</p>
+        </div>
         {data.show.nowPlaying ? (
           <div className="tv-rise flex items-end gap-[3vw]">
             <Cover
