@@ -33,7 +33,9 @@ interface TvPayload {
   sponsors: { id: number; name: string; image: string | null }[];
   highlights: { id: number; name: Record<string, string>; effectiveMinor: number; image: string | null }[];
   rotationSeconds: number;
-  show: { nowPlaying: boolean; queue: boolean; qr: boolean; sponsors: boolean; products: boolean };
+  guests?: string[];
+  radio?: { playerMode?: string; station?: { name: string } | null; icyTitle?: string | null } | null;
+  show: { nowPlaying: boolean; queue: boolean; qr: boolean; sponsors: boolean; products: boolean; names?: boolean };
 }
 
 function tvId(): string {
@@ -53,6 +55,7 @@ export function TvApp() {
   const [hello, setHello] = useState<{ id: string; name: string | null; code: string; screen: string } | null>(null);
   const [announce, setAnnounce] = useState<{ text: string; until: number } | null>(null);
   const [tvName, setTvName] = useState(() => localStorage.getItem('hj.tvName') || '');
+  const [guests, setGuests] = useState<string[]>([]);
 
   useEffect(() => {
     let stop = false;
@@ -66,7 +69,10 @@ export function TvApp() {
       void fetch(`/api/tv?${params}`)
         .then((res) => res.json())
         .then((body: TvPayload) => {
-          if (!stop) setData(body);
+          if (!stop) {
+            setData(body);
+            if (body.guests) setGuests(body.guests);
+          }
         })
         .catch(() => undefined);
     };
@@ -97,6 +103,7 @@ export function TvApp() {
           screen?: string;
           text?: string;
           until?: number;
+          names?: string[];
         };
         if (message.type === 'tv.hello' && message.id && message.code) {
           setHello({ id: message.id, name: message.name ?? null, code: message.code, screen: message.screen ?? 'mixed' });
@@ -119,7 +126,8 @@ export function TvApp() {
             state: message.state ?? 'playing',
           });
         }
-        if (message.type === 'queue.updated' || message.type === 'state.snapshot') load();
+        if (message.type === 'tv.names' && message.names) setGuests(message.names);
+        if (message.type === 'queue.updated' || message.type === 'state.snapshot' || message.type === 'users.updated') load();
       };
       socket.onclose = () => {
         if (stop) return;
@@ -159,7 +167,10 @@ export function TvApp() {
   const duration = playback?.durationMs || 0;
   const position = playback?.positionMs ?? 0;
   const ratio = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
-  const track = data.nowPlaying?.track;
+  const radio = data.radio?.playerMode === 'radio' ? data.radio : null;
+  const track = radio
+    ? { title: `Radio: ${radio.station?.name || ''}`.trim(), artist: radio.icyTitle || '', artHash: null }
+    : data.nowPlaying?.track;
   const cards: TvCard[] = [
     ...(data.show.sponsors
       ? data.sponsors.map((item) => ({ key: `s${item.id}`, title: item.name, image: item.image, price: '' }))
@@ -295,6 +306,13 @@ export function TvApp() {
           </section>
         </div>
       </div>
+      {data.show.names !== false && guests.length > 0 ? (
+        <div className="pointer-events-none absolute right-0 bottom-0 left-0 overflow-hidden border-t border-amber-200/10 bg-black/50 py-3">
+          <p className="tv-ticker whitespace-nowrap text-[clamp(1.2rem,2vw,2rem)] text-amber-100">
+            {t('staff.welcomeTicker')}: {guests.join(' · ')} · {t('staff.welcomeTicker')}: {guests.join(' · ')}
+          </p>
+        </div>
+      ) : null}
       {liveAnnounce ? (
         <div className="absolute inset-0 z-10 flex items-center justify-center p-8">
           <p className="max-w-5xl text-center text-[clamp(2.4rem,6vw,6rem)] font-semibold leading-tight">{liveAnnounce.text}</p>

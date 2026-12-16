@@ -36,6 +36,10 @@ import { TokenService } from './services/tokens.js';
 import { TvService } from './services/tvs.js';
 import { UploadService } from './services/uploads.js';
 import { SettingsService } from './services/settings.js';
+import { BannedNamesService } from './services/banned-names.js';
+import { ImportLinkService } from './services/import-link.js';
+import { MdnsService } from './services/mdns.js';
+import { ReadyState } from './services/ready.js';
 import { hostVersion } from './version.js';
 
 export interface BuildOptions {
@@ -77,6 +81,10 @@ export interface HostContext {
   bridge: BridgeService;
   radio: RadioService;
   tvs: TvService;
+  names: BannedNamesService;
+  importer: ImportLinkService;
+  mdns: MdnsService;
+  ready: ReadyState;
   hostId: string;
   version: string;
   stopTimers: () => void;
@@ -110,6 +118,8 @@ export function createContext(options: BuildOptions = {}): HostContext {
   library.watchAll();
   const audit = new AuditLog(db);
   const auth = new AuthService(db, settings, audit);
+  const names = new BannedNamesService(db, audit);
+  auth.attachBannedNames(names);
   const net = new NetService(settings, config.port);
   const hub = new LiveHub();
   reconcileV2(db);
@@ -200,7 +210,14 @@ export function createContext(options: BuildOptions = {}): HostContext {
   const bridge = new BridgeService(queue, player, settings, tokens, net, hub, config.port);
   player.attachBridge(bridge);
   const radio = new RadioService(db, settings, hub, queue, player, tokens, paths.radioIconsDir, readVersion());
+  queue.attachRadio({
+    stop: () => radio.stop(),
+    playFavourite: () => radio.playFavourite(),
+  });
   const tvs = new TvService(db, hub);
+  const importer = new ImportLinkService(library, settings, hub, log, readVersion());
+  const ready = new ReadyState();
+  const mdns = new MdnsService(log, config.disableMdns);
   return {
     db,
     paths,
@@ -233,6 +250,10 @@ export function createContext(options: BuildOptions = {}): HostContext {
     bridge,
     radio,
     tvs,
+    names,
+    importer,
+    mdns,
+    ready,
     hostId,
     version: readVersion(),
     stopTimers: () => clearInterval(timer),

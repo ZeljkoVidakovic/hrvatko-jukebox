@@ -25,6 +25,9 @@ interface JukeboxState {
   next: () => Promise<void>;
   previous: () => Promise<void>;
   volume: (value: number) => Promise<void>;
+  mute: (muted: boolean) => Promise<void>;
+  seek: (positionMs: number) => Promise<void>;
+  nudge: (deltaMs: number) => Promise<void>;
 }
 
 let socket: WebSocket | null = null;
@@ -149,5 +152,14 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
   },
   volume: async (value) => {
     await api('/api/admin/player/volume', { method: 'POST', body: JSON.stringify({ volume: value }) });
+  },
+  mute: async (muted) => {
+    await api('/api/admin/player/mute', { method: 'POST', body: JSON.stringify({ muted }) });
+  },
+  seek: async (positionMs) => {
+    await api('/api/admin/player/seek', { method: 'POST', body: JSON.stringify({ positionMs }) });
+  },
+  nudge: async (deltaMs) => {
+    await api('/api/admin/player/nudge', { method: 'POST', body: JSON.stringify({ deltaMs }) });
   },
 }));

@@ -28,6 +28,16 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
   await page.getByPlaceholder('6-digit PIN').fill('246810');
   await page.getByPlaceholder('PIN again').fill('246810');
   await page.getByRole('button', { name: 'Sign up' }).click();
+  await expect(page.getByRole('heading', { name: /Waiting for the host/ })).toBeVisible({ timeout: 15_000 });
+  const staff = await page.context().newPage();
+  await staff.goto('/staff');
+  await staff.getByRole('button', { name: 'Owner' }).click();
+  await staff.getByPlaceholder('PIN or password').fill('correct-horse');
+  await staff.getByRole('button', { name: 'Sign in' }).click();
+  await staff.getByRole('button', { name: 'Approvals', exact: true }).click();
+  await expect(staff.getByText('Ivana')).toBeVisible();
+  await staff.getByRole('button', { name: 'Approve', exact: true }).click();
+  await staff.close();
   await expect(page.getByRole('button', { name: 'Add' }).first()).toBeVisible({ timeout: 20_000 });
   await page.getByPlaceholder('Search title, artist, album').fill('zzzz-no-such-track');
   await page.getByRole('button', { name: 'Search' }).click();
@@ -46,10 +56,15 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
   await expect(page.getByText('Uploaded')).toBeVisible({ timeout: 20_000 });
 
   await page.goto('/staff');
-  await page.getByRole('button', { name: 'Owner' }).click();
-  await page.getByPlaceholder('PIN or password').fill('correct-horse');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Staff' })).toBeVisible();
+  const owner = page.getByRole('button', { name: 'Owner' });
+  const staffHome = page.getByRole('heading', { name: 'Staff' });
+  await expect(owner.or(staffHome)).toBeVisible();
+  if (await owner.isVisible()) {
+    await owner.click();
+    await page.getByPlaceholder('PIN or password').fill('correct-horse');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+  }
+  await expect(staffHome).toBeVisible();
   for (const section of ['Approvals', 'Members', 'Events', 'Tokens', 'Menu', 'Orders', 'Floor', 'Inbox', 'Sponsors', 'TVs', 'Reports', 'Settings']) {
     await page.getByRole('button', { name: section, exact: true }).click();
   }

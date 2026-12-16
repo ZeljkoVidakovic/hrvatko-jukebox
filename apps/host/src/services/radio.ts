@@ -366,6 +366,19 @@ export class RadioService {
     }
   }
 
+  async playFavourite(): Promise<boolean> {
+    const row = this.db
+      .prepare(
+        `SELECT s.id FROM radio_stations s
+         JOIN radio_favorites f ON f.source_id = s.source_id AND f.external_id = s.external_id
+         ORDER BY f.added_at DESC LIMIT 1`,
+      )
+      .get() as { id: number } | undefined;
+    if (!row) return false;
+    await this.play(row.id);
+    return true;
+  }
+
   async play(stationId: number): Promise<void> {
     const station = this.station(stationId);
     const stream = station.url_resolved || station.stream_url;

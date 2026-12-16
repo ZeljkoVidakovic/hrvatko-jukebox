@@ -13,6 +13,7 @@ import {
   MenuPanel,
   OrdersPanel,
   ReportsPanel,
+  BannedNamesPanel,
   SettingsPanel,
   SponsorsPanel,
   TokensPanel,
@@ -33,6 +34,7 @@ const SECTIONS = [
   ['sponsors', 'staff.sponsors'],
   ['tvs', 'staff.tvs'],
   ['reports', 'staff.reports'],
+  ['names', 'staff.bannedNames'],
   ['settings', 'staff.settings'],
 ] as const;
 
@@ -103,6 +105,7 @@ function Shell() {
       {section === 'sponsors' ? <SponsorsPanel /> : null}
       {section === 'tvs' ? <TvsPanel /> : null}
       {section === 'reports' ? <ReportsPanel /> : null}
+      {section === 'names' ? <BannedNamesPanel /> : null}
       {section === 'settings' ? <SettingsPanel /> : null}
     </main>
   );
@@ -177,16 +180,29 @@ function Approvals() {
   return (
     <ul className="flex flex-col gap-2">
       {rows.map((row) => (
-        <li key={row.id} className="flex items-center justify-between gap-3 rounded-xl bg-stone-900 px-3 py-2">
+        <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-stone-900 px-3 py-2">
           <span>{row.nickname}</span>
-          <span className="flex gap-2">
+          <span className="flex flex-wrap gap-2">
             <Button
               type="button"
               onClick={() => {
-                void staffApi(`/api/members/${row.id}/approve`, { method: 'POST' }).then(() => query.refetch());
+                void staffApi(`/api/members/${row.id}/approve`, { method: 'POST', body: '{}' }).then(() => query.refetch());
               }}
             >
               {t('staff.approve')}
+            </Button>
+            <Button
+              tone="quiet"
+              type="button"
+              onClick={() => {
+                const nickname = window.prompt(t('staff.name'), row.nickname);
+                if (!nickname) return;
+                void staffApi(`/api/members/${row.id}/approve`, { method: 'POST', body: JSON.stringify({ nickname }) }).then(() =>
+                  query.refetch(),
+                );
+              }}
+            >
+              {t('staff.renameApprove')}
             </Button>
             <Button
               tone="quiet"

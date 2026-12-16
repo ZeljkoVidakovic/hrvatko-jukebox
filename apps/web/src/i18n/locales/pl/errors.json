@@ -1,4 +1,5 @@
 {
   "notApproved": "Czeka na zatwierdzenie",
-  "stock": "Za mało w magazynie"
+  "stock": "Za mało w magazynie",
+  "nameBanned": "Ta nazwa nie jest dozwolona, wybierz inną"
 }

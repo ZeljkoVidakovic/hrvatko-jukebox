@@ -40,6 +40,7 @@ export class QueueService {
     idle: () => Promise<void>;
     syncPrefetch?: () => Promise<void>;
   } | null = null;
+  private radioFill: { stop: () => Promise<void>; playFavourite: () => Promise<boolean> } | null = null;
   private readonly addLimits = new RateLimit();
   private tokenGate: {
     enabled: () => boolean;
@@ -70,6 +71,10 @@ export class QueueService {
     syncPrefetch?: () => Promise<void>;
   }): void {
     this.player = player;
+  }
+
+  attachRadio(radio: NonNullable<QueueService['radioFill']>): void {
+    this.radioFill = radio;
   }
 
   private ensureParty(): void {
@@ -267,6 +272,9 @@ export class QueueService {
     }
     this.dropAutoItems();
     const createdId = this.insertQueued(actor, trackId, userId);
+    if (this.settings.get('player_mode') === 'radio' && this.settings.get('current_station_id')) {
+      await this.radioFill?.stop();
+    }
     const playing = this.current();
     if (!playing && this.settings.get('player_mode') !== 'radio') await this.player?.playItem(createdId);
     this.publish();
@@ -278,10 +286,15 @@ export class QueueService {
 
   /** Random library track, added as an admin auto item. Stays queued until playback starts it. */
   maybeAutoplay(): number | null {
-    if (this.settings.get('autoplay_when_empty') !== 'shuffle_library') return null;
-    if (this.settings.get('player_mode') === 'radio') return null;
     if (this.current()) return null;
     if (this.nextQueuedId()) return null;
+    if (this.settings.get('player_mode') === 'radio') return null;
+    const mode = this.settings.get('autoplay_when_empty');
+    if (mode === 'radio') {
+      void this.radioFill?.playFavourite();
+      return null;
+    }
+    if (mode !== 'shuffle_library') return null;
     const track = this.library.random(1)[0];
     if (!track) return null;
     return this.insertQueued({ isAdmin: true, userId: null }, track.id, this.hostUserId, true);
@@ -538,7 +551,7 @@ export class QueueService {
     return { joinToken: token };
   }
 
-  listUsers(): { id: string; nickname: string; banned: boolean; lastSeenAt: number; queued: number }[] {
+  listUsers(): { id: string; nickname: string; banned: boolean; lastSeenAt: number; queued: number; flagged?: boolean }[] {
     return (
       this.db
         .prepare(
@@ -563,6 +576,26 @@ export class QueueService {
 
   renameUser(userId: string, nickname: string): void {
     this.db.prepare('UPDATE users SET nickname = ? WHERE id = ?').run(nickname, userId);
+    this.hub.send(userId, { type: 'user.renamed', nickname });
+    this.hub.broadcast({ type: 'users.updated' });
+    this.hub.broadcast({ type: 'tv.names', names: this.approvedNicknames() });
+  }
+
+  publishNames(): void {
+    this.hub.broadcast({ type: 'tv.names', names: this.approvedNicknames() });
+  }
+
+  approvedNicknames(): string[] {
+    const party = this.partyId;
+    const rows = this.db
+      .prepare(
+        `SELECT u.nickname FROM users u
+         LEFT JOIN party_members pm ON pm.user_id = u.id AND pm.party_id = ?
+         WHERE coalesce(pm.status, 'approved') = 'approved' AND u.banned = 0
+         ORDER BY u.nickname COLLATE NOCASE`,
+      )
+      .all(party) as { nickname: string }[];
+    return rows.map((row) => row.nickname);
   }
 
   clearUserQueue(userId: string): void {

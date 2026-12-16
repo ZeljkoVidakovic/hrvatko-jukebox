@@ -1,4 +1,5 @@
 {
   "notApproved": "Wartet auf Freigabe",
-  "stock": "Nicht genug auf Lager"
+  "stock": "Nicht genug auf Lager",
+  "nameBanned": "Dieser Name ist nicht erlaubt, bitte wählen Sie einen anderen"
 }

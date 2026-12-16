@@ -14,6 +14,7 @@ export interface TvRow {
   user_agent: string | null;
   ip: string | null;
   created_at: number;
+  show_names: number;
 }
 
 export interface TvAnnounce {
@@ -68,16 +69,19 @@ export class TvService {
       code: row.pairing_code,
       screen: row.screen,
       lastSeen: row.last_seen,
+      ip: row.ip,
       online: online.has(row.id),
       announce: this.currentAnnounce(row.id),
+      showNames: row.show_names !== 0,
     }));
   }
 
-  patch(id: string, fields: { name?: string; screen?: string }): TvRow {
+  patch(id: string, fields: { name?: string; screen?: string; showNames?: boolean }): TvRow {
     const row = this.require(id);
     const name = fields.name === undefined ? row.name : fields.name.trim() || null;
     const screen = fields.screen === undefined ? row.screen : normaliseScreen(fields.screen);
-    this.db.prepare('UPDATE tv_devices SET name = ?, screen = ? WHERE id = ?').run(name, screen, id);
+    const showNames = fields.showNames === undefined ? row.show_names : fields.showNames ? 1 : 0;
+    this.db.prepare('UPDATE tv_devices SET name = ?, screen = ?, show_names = ? WHERE id = ?').run(name, screen, showNames, id);
     if (fields.screen !== undefined) {
       this.hub.sendToTv(id, { type: 'tv.screen', screen });
     }
@@ -142,7 +146,7 @@ export class TvService {
 
 export function normaliseScreen(value: string): string {
   const trimmed = value.trim();
-  if (trimmed === 'queue' || trimmed === 'menu' || trimmed === 'sponsors' || trimmed === 'mixed') return trimmed;
+  if (trimmed === 'queue' || trimmed === 'menu' || trimmed === 'sponsors' || trimmed === 'mixed' || trimmed === 'names') return trimmed;
   const promo = /^promo:(\d+)$/.exec(trimmed);
   if (promo) return trimmed;
   throw new HttpError(400, 'VALIDATION', 'Unknown TV screen');

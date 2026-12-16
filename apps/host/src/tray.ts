@@ -29,6 +29,7 @@ interface TrayConstructor {
 
 export interface TrayController {
   stop(): void;
+  setReady(): void;
 }
 
 /**
@@ -40,6 +41,10 @@ export async function startTray(options: {
   origin: string;
   dataDir: string;
   log: Logger;
+  starting?: boolean;
+  onPlayPause?: () => void;
+  onNext?: () => void;
+  onPrevious?: () => void;
   onQuit: () => void;
   getPartyMode?: () => 'personal' | 'party' | 'bar';
   setPartyMode?: (mode: 'personal' | 'party' | 'bar') => void;
@@ -59,7 +64,7 @@ export async function startTray(options: {
     tooltip: 'Open the jukebox',
     checked: false,
     enabled: true,
-    click: () => openUrl(`${options.origin}/`),
+    click: () => openUrl(options.origin.startsWith('http') ? options.origin : `http://hrvatkojukebox/`),
   };
   const showQr: TrayItem = {
     title: 'Show QR code',
@@ -91,12 +96,39 @@ export async function startTray(options: {
       tray.sendAction({ type: 'update-item', item: startWithWindows });
     },
   };
+  const playPause: TrayItem = {
+    title: 'Play / Pause',
+    tooltip: 'Play or pause',
+    checked: false,
+    enabled: true,
+    click: () => options.onPlayPause?.(),
+  };
+  const nextTrack: TrayItem = {
+    title: 'Next',
+    tooltip: 'Skip to the next song',
+    checked: false,
+    enabled: true,
+    click: () => options.onNext?.(),
+  };
+  const previousTrack: TrayItem = {
+    title: 'Previous',
+    tooltip: 'Restart or go to the previous song',
+    checked: false,
+    enabled: true,
+    click: () => options.onPrevious?.(),
+  };
   const quit: TrayItem = {
     title: 'Quit',
     tooltip: 'Stop Hrvatko Jukebox',
     checked: false,
     enabled: true,
     click: () => options.onQuit(),
+  };
+  const status: TrayItem = {
+    title: options.starting === false ? 'Ready' : 'Starting…',
+    tooltip: options.starting === false ? 'Hrvatko Jukebox' : 'Starting…',
+    checked: false,
+    enabled: false,
   };
   const currentMode = options.getPartyMode?.() ?? 'party';
   const modeItems: TrayItem[] = (
@@ -123,8 +155,8 @@ export async function startTray(options: {
     menu: {
       icon,
       title: 'Hrvatko Jukebox',
-      tooltip: 'Hrvatko Jukebox',
-      items: [openAdmin, showQr, openData, startWithWindows, ...modeItems, quit],
+      tooltip: options.starting === false ? 'Hrvatko Jukebox' : 'Starting…',
+      items: [status, openAdmin, showQr, playPause, nextTrack, previousTrack, openData, startWithWindows, ...modeItems, quit],
     },
     debug: false,
     copyDir: path.join(options.dataDir, 'traybin'),
@@ -150,6 +182,15 @@ export async function startTray(options: {
         tray.kill(false);
       } catch {
         /* already stopped */
+      }
+    },
+    setReady() {
+      status.title = 'Ready';
+      status.tooltip = 'Hrvatko Jukebox';
+      try {
+        tray.sendAction({ type: 'update-item', item: status });
+      } catch {
+        /* helper already gone */
       }
     },
   };
@@ -235,9 +276,13 @@ function startupShortcut(): { exists: () => boolean; set: (enabled: boolean) => 
 
 function copyBundledIcon(dest: string): boolean {
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const file = [path.resolve(here, '../assets/tray.ico'), path.resolve(here, '../../assets/tray.ico')].find((item) =>
-    fs.existsSync(item),
-  );
+  const file = [
+    path.resolve(here, '../../../../packaging/windows/hrvatko-jukebox.ico'),
+    path.resolve(here, '../../../../../packaging/windows/hrvatko-jukebox.ico'),
+    path.resolve(here, '../../../hrvatko-jukebox.ico'),
+    path.resolve(here, '../assets/tray.ico'),
+    path.resolve(here, '../../assets/tray.ico'),
+  ].find((item) => fs.existsSync(item));
   if (!file) return false;
   fs.copyFileSync(file, dest);
   return true;

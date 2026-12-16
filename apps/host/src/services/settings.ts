@@ -22,7 +22,7 @@ export interface Settings {
   current_station_id: number | null;
   radio_auto_return: 'off' | 'queue_len';
   radio_auto_return_n: number;
-  autoplay_when_empty: 'off' | 'shuffle_library';
+  autoplay_when_empty: 'off' | 'shuffle_library' | 'radio';
   join_locked: boolean;
   listen_port: number;
   admin_lan_access: boolean;
@@ -77,6 +77,7 @@ export interface Settings {
   tv_show_qr: boolean;
   tv_show_sponsors: boolean;
   tv_show_products: boolean;
+  tv_show_names: boolean;
   explicit_filter: boolean;
   guests_can_queue: boolean;
   guests_can_skip: boolean;
@@ -158,6 +159,7 @@ export const SETTING_DEFAULTS: Settings = {
   tv_show_qr: true,
   tv_show_sponsors: true,
   tv_show_products: true,
+  tv_show_names: true,
   explicit_filter: false,
   guests_can_queue: true,
   guests_can_skip: true,

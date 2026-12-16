@@ -223,6 +223,7 @@ fs.cpSync(webSrc, path.join(stage, 'app', 'web', 'dist'), { recursive: true });
 for (const name of [
   'start-hidden.vbs',
   'open-jukebox.vbs',
+  'starting.html',
   'hrvatko-jukebox.cmd',
   'NOTICES.txt',
   'keep-awake.ps1',

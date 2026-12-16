@@ -524,6 +524,17 @@ export class LibraryService {
     return listHostFolders(folder);
   }
 
+  findBySha256(sha256: string): number | null {
+    const row = this.db.prepare('SELECT id FROM tracks WHERE sha256 = ? AND missing = 0').get(sha256) as
+      | { id: number }
+      | undefined;
+    return row?.id ?? null;
+  }
+
+  setSha256(trackId: number, sha256: string): void {
+    this.db.prepare('UPDATE tracks SET sha256 = ? WHERE id = ?').run(sha256, trackId);
+  }
+
   findUpload(userId: string, sha256: string): number | null {
     const row = this.db.prepare('SELECT track_id FROM uploads WHERE user_id = ? AND sha256 = ?').get(userId, sha256) as
       | { track_id: number }

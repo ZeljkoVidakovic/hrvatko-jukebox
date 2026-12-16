@@ -28,6 +28,8 @@ type Settings = {
   explicitFilter: boolean;
   guestsCanQueue: boolean;
   guestsCanSkip: boolean;
+  joinApproval: 'off' | 'on';
+  tvShowNames: boolean;
   allowGuestUploads: boolean;
   perUserLimit: number | null;
   partyMode: PartyMode;
@@ -36,6 +38,11 @@ type Settings = {
   uploadsRoot: string | null;
   dataDir: string;
   backupsDir: string;
+  castAppId?: string;
+  autoplayWhenEmpty?: 'off' | 'shuffle_library' | 'radio';
+  importMaxBytes?: number;
+  importMaxFiles?: number;
+  importAllowNas?: boolean;
 };
 
 function errText(error: unknown, fallback: string): string {
@@ -76,6 +83,7 @@ export function SettingsForm() {
   const [currency, setCurrency] = useState('');
   const [locale, setLocale] = useState('');
   const [party, setParty] = useState('');
+  const [castAppId, setCastAppId] = useState('');
   const [applyNow, setApplyNow] = useState(false);
   const [countries, setCountries] = useState<string[]>([]);
   const [flags, setFlags] = useState<Partial<Settings>>({});
@@ -101,6 +109,12 @@ export function SettingsForm() {
       allowGuestUploads: flag('allowGuestUploads', true),
       guestsCanQueue: flag('guestsCanQueue', true),
       guestsCanSkip: flag('guestsCanSkip', true),
+      joinApproval: flag('joinApproval', loaded!.joinApproval ?? 'off'),
+      autoplayWhenEmpty: flag('autoplayWhenEmpty', loaded!.autoplayWhenEmpty ?? 'off'),
+      importAllowNas: flag('importAllowNas', loaded!.importAllowNas ?? false),
+      importMaxFiles: loaded!.importMaxFiles,
+      importMaxBytes: loaded!.importMaxBytes,
+      tvShowNames: flag('tvShowNames', true),
       perUserLimit: limit === '' ? loaded!.perUserLimit : limit === '0' ? null : Number(limit),
       applyLimitToEvent: applyNow,
       explicitFilter: flag('explicitFilter', false),
@@ -110,6 +124,7 @@ export function SettingsForm() {
       tvShowSponsors: flag('tvShowSponsors', true),
       tvShowProducts: flag('tvShowProducts', true),
       uploadsRootPath: uploads || undefined,
+      castAppId: castAppId || loaded!.castAppId || '',
     };
     void staffApi<{ restartRequired?: boolean }>('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(body) })
       .then((saved) => {
@@ -160,6 +175,36 @@ export function SettingsForm() {
       <label className="flex min-h-12 items-center gap-2">
         <input type="checkbox" checked={flag('queueSkipEnabled', false)} onChange={(event) => setFlags({ ...flags, queueSkipEnabled: event.target.checked })} />
         {t('staff.skipPrice')}
+      </label>
+      <label className="flex min-h-12 items-center gap-2">
+        <input
+          type="checkbox"
+          checked={flag('joinApproval', loaded.joinApproval ?? 'off') === 'on'}
+          onChange={(event) => setFlags({ ...flags, joinApproval: event.target.checked ? 'on' : 'off' })}
+        />
+        {t('staff.approveGuests')}
+      </label>
+      <label className="flex flex-col gap-1 text-sm">
+        {t('staff.autoplayEmpty')}
+        <select
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
+          value={flag('autoplayWhenEmpty', loaded.autoplayWhenEmpty ?? 'off')}
+          onChange={(event) =>
+            setFlags({ ...flags, autoplayWhenEmpty: event.target.value as Settings['autoplayWhenEmpty'] })
+          }
+        >
+          <option value="off">{t('staff.autoplaySilence')}</option>
+          <option value="radio">{t('staff.autoplayRadio')}</option>
+          <option value="shuffle_library">{t('staff.autoplayShuffle')}</option>
+        </select>
+      </label>
+      <label className="flex min-h-12 items-center gap-2">
+        <input
+          type="checkbox"
+          checked={flag('importAllowNas', loaded.importAllowNas ?? false)}
+          onChange={(event) => setFlags({ ...flags, importAllowNas: event.target.checked })}
+        />
+        {t('staff.allowNas')}
       </label>
       <label className="flex flex-col gap-1 text-sm">
         {t('staff.library')}
@@ -284,9 +329,13 @@ export function SettingsForm() {
           </label>
         ))}
       </fieldset>
+      <label className="flex flex-col gap-1 text-sm">
+        {t('staff.castAppId')}
+        <input className="min-h-12 rounded-xl bg-stone-900 px-3" value={castAppId || loaded.castAppId || ''} onChange={(event) => setCastAppId(event.target.value)} />
+      </label>
       <fieldset className="flex flex-col gap-2">
         <legend className="text-sm">{t('staff.tv')}</legend>
-        {(['tvShowNowPlaying', 'tvShowQueue', 'tvShowQr', 'tvShowSponsors', 'tvShowProducts'] as const).map((key) => (
+        {(['tvShowNowPlaying', 'tvShowQueue', 'tvShowQr', 'tvShowSponsors', 'tvShowProducts', 'tvShowNames'] as const).map((key) => (
           <label key={key} className="flex min-h-12 items-center gap-2">
             <input type="checkbox" checked={flag(key, true)} onChange={(event) => setFlags({ ...flags, [key]: event.target.checked })} />
             {key}

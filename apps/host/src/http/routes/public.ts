@@ -17,7 +17,10 @@ export function registerPublicRoutes(app: FastifyInstance, ctx: HostContext): vo
   app.post('/api/setup', { config: { auth: 'localhost' } }, async (request) => {
     const body = setupBodySchema.parse(request.body);
     const result = ctx.auth.setup(body.password);
-    ctx.settings.set('party_mode', body.partyMode ?? 'party');
+    const mode = body.partyMode ?? 'party';
+    ctx.settings.set('party_mode', mode);
+    if (mode === 'bar') ctx.settings.set('join_approval', 'on');
+    if (mode === 'personal') ctx.settings.set('join_approval', 'off');
     if (body.venueName) ctx.settings.set('venue_name', body.venueName);
     ensureOwner(ctx.db, ctx.settings.raw('admin_password_hash'));
     if (body.musicPath) {

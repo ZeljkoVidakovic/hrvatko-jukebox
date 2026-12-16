@@ -125,6 +125,27 @@ export function registerLibraryRoutes(app: FastifyInstance, ctx: HostContext): v
 
   app.get('/api/admin/library/scan', { config: { auth: 'admin' } }, async () => ctx.library.progress);
 
+  app.post('/api/admin/library/import', { config: { auth: 'admin' } }, async (request, reply) => {
+    const body = z
+      .object({
+        url: z.string().min(1).max(2000),
+        folderName: z.string().trim().min(1).max(80).optional(),
+      })
+      .parse(request.body);
+    const job = ctx.importer.start(body.url, body.folderName);
+    return reply.code(202).send(job);
+  });
+
+  app.get('/api/admin/library/import/:id', { config: { auth: 'admin' } }, async (request) => {
+    const params = z.object({ id: z.string().uuid() }).parse(request.params);
+    return ctx.importer.get(params.id);
+  });
+
+  app.post('/api/admin/library/import/:id/cancel', { config: { auth: 'admin' } }, async (request) => {
+    const params = z.object({ id: z.string().uuid() }).parse(request.params);
+    return ctx.importer.cancel(params.id);
+  });
+
   app.get('/api/admin/fs/browse', { config: { auth: 'public' } }, async (request) => {
     assertFolderBrowse(ctx, request);
     const query = browseQuery.parse(request.query);

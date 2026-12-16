@@ -133,13 +133,24 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
   });
   app.get('/api/members', { config: { auth: 'staff' } }, async (request) => {
     const query = z.object({ status: z.string().optional(), q: z.string().optional() }).parse(request.query);
-    return { members: ctx.membership.list(query.status, query.q) };
+    return {
+      members: ctx.membership.list(query.status, query.q).map((row) => ({
+        ...row,
+        flagged: ctx.names.flagged(row.nickname),
+      })),
+    };
   });
   app.post('/api/members/approve-all', { config: { auth: 'staff', capability: 'members.decide' } }, async (request) => ({
     approved: ctx.membership.approveAll(actorOf(request)),
   }));
   app.post('/api/members/:id/approve', { config: { auth: 'staff', capability: 'members.decide' } }, async (request) => {
-    ctx.membership.decide(actorOf(request), (request.params as { id: string }).id, 'approve');
+    const id = (request.params as { id: string }).id;
+    const body = z.object({ nickname: z.string().trim().min(1).max(24).optional() }).parse(request.body ?? {});
+    if (body.nickname) {
+      const nickname = ctx.auth.changeNickname(id, body.nickname);
+      ctx.queue.renameUser(id, nickname);
+    }
+    ctx.membership.decide(actorOf(request), id, 'approve');
     return { ok: true };
   });
   app.post('/api/members/:id/deny', { config: { auth: 'staff', capability: 'members.decide' } }, async (request) => {

@@ -57,6 +57,14 @@ export const volumeBodySchema = z.object({
   volume: z.number().min(0).max(100),
 });
 
+export const muteBodySchema = z.object({
+  muted: z.boolean(),
+});
+
+export const nudgeBodySchema = z.object({
+  deltaMs: z.number().int().min(-60_000).max(60_000),
+});
+
 export const outputSelectSchema = z.object({
   name: z.string().min(1),
 });
@@ -83,7 +91,10 @@ export const settingsPatchSchema = z
     maxUploadsPerUser: z.number().int().min(1).max(100000).nullable().optional(),
     guestUploadQuotaMb: z.number().int().min(1).max(100000).optional(),
     uploadsRootPath: z.string().min(1).optional(),
-    autoplayWhenEmpty: z.enum(['off', 'shuffle_library']).optional(),
+    autoplayWhenEmpty: z.enum(['off', 'shuffle_library', 'radio']).optional(),
+    importMaxBytes: z.number().int().min(1_000_000).max(20 * 1024 * 1024 * 1024).optional(),
+    importMaxFiles: z.number().int().min(1).max(10_000).optional(),
+    importAllowNas: z.boolean().optional(),
     joinLocked: z.boolean().optional(),
     adminLanAccess: z.boolean().optional(),
     outputOnLoss: z.enum(['wait', 'default']).optional(),
@@ -126,7 +137,9 @@ export const settingsPatchSchema = z
     tvShowQr: z.boolean().optional(),
     tvShowSponsors: z.boolean().optional(),
     tvShowProducts: z.boolean().optional(),
+    tvShowNames: z.boolean().optional(),
     listenPort: z.number().int().min(1).max(65535).optional(),
+    castAppId: z.string().max(32).optional(),
     volume: z.number().int().min(0).max(100).optional(),
     outputDeviceName: z.string().min(1).max(200).optional(),
     defaultLocale: z.enum(['en', 'hr', 'fr', 'de', 'pl']).optional(),

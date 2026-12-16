@@ -49,6 +49,8 @@ export interface PlaybackView {
   state: 'playing' | 'paused' | 'idle';
   serverTimeMs: number;
   volume: number;
+  lastError?: string | null;
+  muted?: boolean;
 }
 
 export interface QuotaView {
@@ -168,4 +170,18 @@ export type ServerMessage =
   | { type: 'sponsors.updated'; rev: number }
   | { type: 'tv.hello'; id: string; name: string | null; code: string; screen: string }
   | { type: 'tv.screen'; screen: string }
-  | { type: 'tv.announce'; text: string; until: number; image?: string | null };
+  | { type: 'tv.announce'; text: string; until: number; image?: string | null }
+  | { type: 'tv.names'; names: string[] }
+  | { type: 'user.renamed'; nickname: string }
+  | {
+      type: 'import.progress';
+      jobId: string;
+      status: string;
+      found: number;
+      downloaded: number;
+      skipped: number;
+      failed: number;
+      folder: string;
+      summary?: string | null;
+      error?: string | null;
+    };

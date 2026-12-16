@@ -27,7 +27,7 @@ export function MembersPanel() {
   const [pin, setPin] = useState('246810');
   const query = useQuery({
     queryKey: ['members', 'all'],
-    queryFn: () => staffApi<{ members: { id: string; nickname: string; status: string }[] }>('/api/members'),
+    queryFn: () => staffApi<{ members: { id: string; nickname: string; status: string; flagged?: boolean }[] }>('/api/members'),
   });
   const history = useQuery({
     queryKey: ['guest-history', open],
@@ -43,8 +43,22 @@ export function MembersPanel() {
           <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-stone-900 px-3 py-2">
             <span>
               {row.nickname} <span className="text-xs text-stone-400">{row.status}</span>
+              {row.flagged ? <span className="ml-2 text-xs text-red-300">{t('staff.flagged')}</span> : null}
             </span>
             <span className="flex flex-wrap gap-2">
+              <Button
+                tone="quiet"
+                type="button"
+                onClick={() => {
+                  const nickname = window.prompt(t('staff.name'), row.nickname);
+                  if (!nickname) return;
+                  void staffApi(`/api/admin/users/${row.id}/rename`, { method: 'POST', body: JSON.stringify({ nickname }) })
+                    .then(() => query.refetch())
+                    .catch((error: unknown) => toast.error(errText(error, t('staff.name'))));
+                }}
+              >
+                {t('staff.edit')}
+              </Button>
               <Button tone="quiet" type="button" onClick={() => setOpen(row.id)}>
                 {t('staff.history')}
               </Button>
@@ -217,7 +231,7 @@ export function TokensPanel() {
                 {t('staff.grant')}
               </Button>
               <Button tone="quiet" type="button" onClick={() => void staffApi(`/api/tokens/purchases/${row.id}/reject`, { method: 'POST', body: JSON.stringify({ reason: 'no' }) }).then(() => query.refetch())}>
-                {t('staff.reject')}
+                {t('staff.deny')}
               </Button>
             </span>
           </li>
@@ -891,22 +905,150 @@ type TvDevice = {
   screen: string;
   lastSeen: number;
   online: boolean;
+  showNames?: boolean;
 };
+
+export function PendingGuests({ badge }: { badge?: boolean }) {
+  const { t } = useI18n();
+  const query = useQuery({
+    queryKey: ['members', 'pending'],
+    queryFn: () => staffApi<{ members: { id: string; nickname: string; status: string }[] }>('/api/members?status=pending'),
+    refetchInterval: 4000,
+  });
+  const rows = query.data?.members ?? [];
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="flex items-center gap-2 text-lg">
+        {t('staff.approvals')}
+        {badge || rows.length > 0 ? (
+          <span className="rounded-full bg-amber-500 px-2 text-sm text-stone-950">{rows.length}</span>
+        ) : null}
+      </h2>
+      {rows.length === 0 ? <p>{t('staff.empty')}</p> : null}
+      <ul className="flex flex-col gap-2">
+        {rows.map((row) => (
+          <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-stone-900 px-3 py-2">
+            <span>{row.nickname}</span>
+            <span className="flex flex-wrap gap-2">
+              <Button type="button" onClick={() => void staffApi(`/api/members/${row.id}/approve`, { method: 'POST', body: '{}' }).then(() => query.refetch())}>
+                {t('staff.approve')}
+              </Button>
+              <Button
+                tone="quiet"
+                type="button"
+                onClick={() => {
+                  const nickname = window.prompt(t('staff.name'), row.nickname);
+                  if (!nickname) return;
+                  void staffApi(`/api/members/${row.id}/approve`, { method: 'POST', body: JSON.stringify({ nickname }) }).then(() => query.refetch());
+                }}
+              >
+                {t('staff.renameApprove')}
+              </Button>
+              <Button
+                tone="quiet"
+                type="button"
+                onClick={() => void staffApi(`/api/members/${row.id}/deny`, { method: 'POST', body: JSON.stringify({ reason: 'no' }) }).then(() => query.refetch())}
+              >
+                {t('staff.deny')}
+              </Button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function BannedNamesPanel() {
+  const { t } = useI18n();
+  const query = useQuery({
+    queryKey: ['banned-names'],
+    queryFn: () => staffApi<{ entries: { id: number; kind: string; pattern: string }[] }>('/api/admin/banned-names'),
+  });
+  const [kind, setKind] = useState<'exact' | 'contains'>('contains');
+  const [pattern, setPattern] = useState('');
+  const rows = query.data?.entries ?? [];
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-lg">{t('staff.bannedNames')}</h2>
+      <form
+        className="flex flex-wrap gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void staffApi('/api/admin/banned-names', { method: 'POST', body: JSON.stringify({ kind, pattern }) })
+            .then(() => {
+              setPattern('');
+              return query.refetch();
+            })
+            .catch((error: unknown) => toast.error(errText(error, t('staff.bannedNames'))));
+        }}
+      >
+        <select className="min-h-12 rounded-xl bg-stone-900 px-3" value={kind} onChange={(event) => setKind(event.target.value as 'exact' | 'contains')}>
+          <option value="exact">{t('staff.bannedExact')}</option>
+          <option value="contains">{t('staff.bannedContains')}</option>
+        </select>
+        <input className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-3" value={pattern} onChange={(event) => setPattern(event.target.value)} />
+        <Button type="submit">{t('staff.create')}</Button>
+      </form>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          tone="quiet"
+          type="button"
+          onClick={() =>
+            void staffApi<{ text?: string }>('/api/admin/banned-names/export').then((body) => {
+              const text = typeof body === 'string' ? body : JSON.stringify(body);
+              void navigator.clipboard.writeText(typeof body === 'string' ? body : String(text));
+              toast.success(t('staff.exportList'));
+            })
+          }
+        >
+          {t('staff.exportList')}
+        </Button>
+        <Button
+          tone="quiet"
+          type="button"
+          onClick={() => {
+            const text = window.prompt(t('staff.importList'), '');
+            if (!text) return;
+            void staffApi('/api/admin/banned-names/import', { method: 'POST', body: JSON.stringify({ text }) }).then(() => query.refetch());
+          }}
+        >
+          {t('staff.importList')}
+        </Button>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {rows.map((row) => (
+          <li key={row.id} className="flex items-center justify-between gap-2 rounded-xl bg-stone-900 px-3 py-2">
+            <span>
+              {row.kind} · {row.pattern}
+            </span>
+            <Button tone="quiet" type="button" onClick={() => void staffApi(`/api/admin/banned-names/${row.id}`, { method: 'DELETE' }).then(() => query.refetch())}>
+              {t('jukebox.remove')}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 export function TvsPanel() {
   const { t } = useI18n();
   const query = useQuery({
     queryKey: ['tvs'],
-    queryFn: () => staffApi<{ tvs: TvDevice[]; tvUrl: string }>('/api/admin/tvs'),
+    queryFn: () => staffApi<{ tvs: TvDevice[]; tvUrl: string; castAppId?: string; pairUrl?: string }>('/api/admin/tvs'),
     refetchInterval: 4000,
   });
   const [text, setText] = useState('');
   const [seconds, setSeconds] = useState('20');
   const tvs = query.data?.tvs ?? [];
   const tvUrl = query.data?.tvUrl ?? `${location.origin}/tv`;
+  const castAppId = query.data?.castAppId ?? '';
+  const [found, setFound] = useState<{ id: string; name: string; type: string; ip: string; source: string; canCastPage: boolean; canPlayAudio: boolean }[]>([]);
   return (
     <section className="flex flex-col gap-4 overflow-x-hidden">
       <p className="break-all text-sm text-amber-100/80">{tvUrl}</p>
+      <p className="text-sm text-amber-100/70">{t('staff.pairTvHint')}</p>
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -917,7 +1059,47 @@ export function TvsPanel() {
         >
           {t('staff.copyTvLink')}
         </Button>
+        <Button
+          type="button"
+          onClick={() =>
+            void staffApi<{ tvs: typeof found }>('/api/admin/tvs/discover')
+              .then((data) => setFound(data.tvs))
+              .catch((error: unknown) => toast.error(errText(error, t('staff.discoverTvs'))))
+          }
+        >
+          {t('staff.discoverTvs')}
+        </Button>
       </div>
+      {castAppId ? (
+        <p className="text-sm">{t('staff.castReady')}</p>
+      ) : (
+        <p className="text-sm text-amber-100/70">{t('staff.castNeedsId')}</p>
+      )}
+      {found.length > 0 ? (
+        <ul className="flex flex-col gap-2">
+          {found.map((row) => (
+            <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-stone-900 px-3 py-2">
+              <span>
+                {row.name} · {row.type} · {row.ip}
+              </span>
+              {row.canPlayAudio && !row.canCastPage ? (
+                <Button
+                  tone="quiet"
+                  type="button"
+                  onClick={() =>
+                    void staffApi('/api/admin/tvs/dlna/play', { method: 'POST', body: JSON.stringify({ location: `http://${row.ip}/` }) }).then(() =>
+                      toast.success(t('staff.dlnaOnly')),
+                    )
+                  }
+                >
+                  {t('staff.playOnTv')}
+                </Button>
+              ) : null}
+              {row.canCastPage && castAppId ? <span className="text-sm">{t('staff.castReady')}</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <form
         className="flex flex-col gap-2"
         onSubmit={(event) => {
@@ -953,6 +1135,7 @@ export function TvsPanel() {
                   ['menu', 'staff.screenMenu'],
                   ['sponsors', 'staff.screenSponsors'],
                   ['mixed', 'staff.screenMixed'],
+                  ['names', 'staff.screenNames'],
                 ] as const
               ).map(([screen, key]) => (
                 <Button
@@ -965,6 +1148,18 @@ export function TvsPanel() {
                 </Button>
               ))}
             </div>
+            <label className="flex min-h-12 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={tv.showNames !== false}
+                onChange={(event) =>
+                  void staffApi(`/api/admin/tvs/${tv.id}`, { method: 'PATCH', body: JSON.stringify({ showNames: event.target.checked }) }).then(() =>
+                    query.refetch(),
+                  )
+                }
+              />
+              {t('staff.tvShowNames')}
+            </label>
             <div className="flex flex-wrap gap-2">
               <Button
                 tone="quiet"

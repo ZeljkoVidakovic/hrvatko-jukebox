@@ -111,6 +111,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
       tvShowQr: 'tv_show_qr',
       tvShowSponsors: 'tv_show_sponsors',
       tvShowProducts: 'tv_show_products',
+      tvShowNames: 'tv_show_names',
       listenPort: 'listen_port',
       volume: 'volume',
       defaultLocale: 'default_locale',
@@ -120,9 +121,17 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
       guestsCanQueue: 'guests_can_queue',
       guestsCanSkip: 'guests_can_skip',
     };
+    if (body.importMaxBytes != null) ctx.settings.setRaw('import_max_bytes', body.importMaxBytes);
+    if (body.importMaxFiles != null) ctx.settings.setRaw('import_max_files', body.importMaxFiles);
+    if (body.importAllowNas != null) ctx.settings.setRaw('import_allow_nas', body.importAllowNas);
     for (const [field, key] of Object.entries(map)) {
       if (field in body) ctx.settings.set(key, body[field as keyof typeof body] as Settings[SettingKey]);
     }
+    if (body.partyMode && body.joinApproval == null) {
+      if (body.partyMode === 'bar') ctx.settings.set('join_approval', 'on');
+      if (body.partyMode === 'personal') ctx.settings.set('join_approval', 'off');
+    }
+    if (body.castAppId != null) ctx.settings.setRaw('cast_app_id', body.castAppId.trim());
     if (body.uploadsRootPath) ctx.settings.setRaw('uploads_root_path', body.uploadsRootPath);
     if (body.radioCountries) {
       const countries = body.radioCountries.map((code) => code.toUpperCase());
@@ -167,7 +176,9 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
     return settingsView(ctx);
   });
 
-  app.get('/api/admin/users', { config: { auth: 'admin' } }, async () => ({ users: ctx.queue.listUsers() }));
+  app.get('/api/admin/users', { config: { auth: 'admin' } }, async () => ({
+    users: ctx.queue.listUsers().map((user) => ({ ...user, flagged: ctx.names.flagged(user.nickname) })),
+  }));
 
   app.post('/api/admin/users/:id/ban', { config: { auth: 'admin' } }, async (request) => {
     const params = z.object({ id: z.string().min(1) }).parse(request.params);
@@ -198,8 +209,27 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
   app.post('/api/admin/users/:id/rename', { config: { auth: 'admin' } }, async (request) => {
     const params = z.object({ id: z.string().min(1) }).parse(request.params);
     const body = renameUserSchema.parse(request.body);
-    ctx.queue.renameUser(params.id, body.nickname);
+    const nickname = ctx.auth.changeNickname(params.id, body.nickname);
+    ctx.queue.renameUser(params.id, nickname);
+    return { ok: true, nickname };
+  });
+
+  app.get('/api/admin/banned-names', { config: { auth: 'admin' } }, async () => ({ entries: ctx.names.list() }));
+  app.post('/api/admin/banned-names', { config: { auth: 'admin' } }, async (request, reply) => {
+    const body = z.object({ kind: z.enum(['exact', 'contains']), pattern: z.string().min(1).max(40) }).parse(request.body);
+    return reply.code(201).send(ctx.names.add(body.kind, body.pattern));
+  });
+  app.delete('/api/admin/banned-names/:id', { config: { auth: 'admin' } }, async (request) => {
+    ctx.names.remove(Number((request.params as { id: string }).id));
     return { ok: true };
+  });
+  app.get('/api/admin/banned-names/export', { config: { auth: 'admin' } }, async (_request, reply) => {
+    reply.header('content-type', 'text/plain; charset=utf-8');
+    return ctx.names.exportText();
+  });
+  app.post('/api/admin/banned-names/import', { config: { auth: 'admin' } }, async (request) => {
+    const body = z.object({ text: z.string().max(20_000) }).parse(request.body);
+    return ctx.names.importText(body.text);
   });
 
   app.post('/api/admin/users/:id/clear-queue', { config: { auth: 'admin' } }, async (request) => {
@@ -259,6 +289,10 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
   <p>${users.length} people have joined. Ask guests to scan this code on the same Wi‑Fi. Guest Wi‑Fi with device isolation will not work. On Windows, set the network to Private so the firewall allows the phone in.</p>
   <div class="qr">${qr.svg}</div>
   <p><code>${escapeHtml(qr.url)}</code></p>
+  <p>On this PC: <code>http://hrvatkojukebox${ctx.settings.get('listen_port') === 80 ? '' : ':' + ctx.settings.get('listen_port')}</code>
+  · On the Wi-Fi: <code>http://hrvatkojukebox.local${ctx.settings.get('listen_port') === 80 ? '' : ':' + ctx.settings.get('listen_port')}</code>
+  · QR uses the IP so phones always reach it.</p>
+  ${ctx.settings.get('listen_port') !== 80 ? '<p>Port 80 was busy, so the jukebox is on the fallback port shown above.</p>' : ''}
   <form method="post" action="/host/ip">
     <label>LAN address <select name="ip">${options || `<option value="127.0.0.1">127.0.0.1</option>`}</select></label>
     <button type="submit">Use this address</button>
@@ -319,6 +353,11 @@ function settingsView(ctx: HostContext) {
     explicitFilter: ctx.settings.get('explicit_filter'),
     guestsCanQueue: ctx.settings.get('guests_can_queue'),
     guestsCanSkip: ctx.settings.get('guests_can_skip'),
+    tvShowNames: ctx.settings.get('tv_show_names'),
+    castAppId: ctx.settings.raw('cast_app_id') || '',
+    importMaxBytes: Number(ctx.settings.raw('import_max_bytes')) || 2 * 1024 * 1024 * 1024,
+    importMaxFiles: Number(ctx.settings.raw('import_max_files')) || 500,
+    importAllowNas: (ctx.settings.raw('import_allow_nas') as unknown) === true || ctx.settings.raw('import_allow_nas') === 'true',
     uploadsRoot: ctx.settings.raw('uploads_root_path'),
     dataDir: ctx.paths.dataDir,
     backupsDir: ctx.paths.backupsDir,

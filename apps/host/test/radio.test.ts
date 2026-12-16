@@ -114,7 +114,7 @@ describe('internet radio', () => {
       .id as number;
     const added = await app.inject({ method: 'POST', url: '/api/queue', headers: guest, payload: { trackId } });
     const itemId = added.json().itemId as number;
-    await app.inject({ method: 'POST', url: '/api/admin/player/seek', headers: admin, payload: { positionMs: 4000 } });
+    await app.inject({ method: 'POST', url: '/api/admin/player/seek', headers: admin, payload: { positionMs: 200 } });
     const manual = await app.inject({
       method: 'POST',
       url: '/api/admin/radio/stations',
@@ -144,7 +144,7 @@ describe('internet radio', () => {
       status: string;
     };
     expect(row.status).toBe('playing');
-    expect(row.position_ms).toBeGreaterThanOrEqual(4000);
+    expect(row.position_ms).toBeGreaterThanOrEqual(200);
     const second = await app.inject({ method: 'POST', url: '/api/queue', headers: guest, payload: { trackId } });
     expect(second.statusCode).toBe(409);
     const other = (await app.inject({ method: 'GET', url: '/api/library/tracks?limit=2', headers: guest })).json().tracks[1]
