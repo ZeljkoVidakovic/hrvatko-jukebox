@@ -67,12 +67,18 @@ Name: "{userstartup}\Hrvatko Jukebox"; Filename: "{sys}\wscript.exe"; Parameters
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hrvatko Jukebox"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hrvatko Jukebox mDNS"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hrvatko Jukebox"" dir=in action=allow program=""{app}\node\node.exe"" enable=yes profile=private"; StatusMsg: "Allowing Hrvatko Jukebox on private networks..."; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Hrvatko Jukebox HTTP 80"" dir=in action=allow protocol=TCP localport=80 enable=yes profile=private"; StatusMsg: "Allowing port 80..."; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "http add urlacl url=http://+:80/ user=""Everyone"""; Flags: runhidden waituntilterminated
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""$p='{win}\System32\drivers\etc\hosts'; $line='127.0.0.1 hrvatkojukebox'; if (-not (Select-String -Path $p -Pattern 'hrvatkojukebox' -Quiet -ErrorAction SilentlyContinue)) {{ Add-Content -Path $p -Value $line }}"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-jukebox.vbs"""; WorkingDir: "{app}"; Description: "Start Hrvatko Jukebox and open it in the browser"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-Process node,mpv,ffmpeg -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{app}\*' } | Stop-Process -Force"""; Flags: runhidden waituntilterminated; RunOnceId: "StopHrvatkoHost"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hrvatko Jukebox"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveHrvatkoRule"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hrvatko Jukebox mDNS"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveHrvatkoMdns"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Hrvatko Jukebox HTTP 80"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveHrvatkoHttp80"
+Filename: "{sys}\netsh.exe"; Parameters: "http delete urlacl url=http://+:80/"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveHrvatkoUrlAcl"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""$p='{win}\System32\drivers\etc\hosts'; if (Test-Path $p) {{ (Get-Content $p) | Where-Object {{ $_ -notmatch 'hrvatkojukebox' }} | Set-Content $p }}"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveHrvatkoHosts"
 
 [UninstallDelete]
 Type: files; Name: "{userstartup}\Hrvatko Jukebox.lnk"

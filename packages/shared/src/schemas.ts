@@ -136,6 +136,7 @@ export const settingsPatchSchema = z
     tvShowProducts: z.boolean().optional(),
     tvShowNames: z.boolean().optional(),
     listenPort: z.number().int().min(1).max(65535).optional(),
+    castAppId: z.string().max(32).optional(),
     volume: z.number().int().min(0).max(100).optional(),
     outputDeviceName: z.string().min(1).max(200).optional(),
     defaultLocale: z.enum(['en', 'hr', 'fr', 'de', 'pl']).optional(),

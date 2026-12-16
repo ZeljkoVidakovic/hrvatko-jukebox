@@ -150,5 +150,12 @@
   "guests": "Goście",
   "importList": "Importuj listę",
   "exportList": "Eksportuj listę",
-  "screenNames": "Imiona"
+  "screenNames": "Imiona",
+  "discoverTvs": "Znajdź telewizory w sieci",
+  "pairTvHint": "Na telewizorze otwórz krótki adres i wpisz 4-cyfrowy kod albo zeskanuj QR.",
+  "castReady": "Cast jest gotowy",
+  "castNeedsId": "Dodaj Cast App ID w ustawieniach, aby pokazać przycisk Cast.",
+  "dlnaOnly": "Ten telewizor odtworzy muzykę, ale nie ekran TV.",
+  "playOnTv": "Odtwórz muzykę na tym TV",
+  "castAppId": "Google Cast App ID"
 }

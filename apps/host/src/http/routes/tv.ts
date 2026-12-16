@@ -22,7 +22,41 @@ export function registerTvRoutes(app: FastifyInstance, ctx: HostContext): void {
   app.get('/api/admin/tvs', { config: { auth: 'staff' } }, async () => ({
     tvs: ctx.tvs.list(),
     tvUrl: `${ctx.net.origin()}/tv`,
+    pairUrl: `${ctx.net.origin()}/tv`,
+    castAppId: ctx.settings.raw('cast_app_id') || '',
   }));
+  app.get('/api/admin/tvs/discover', { config: { auth: 'staff' } }, async () => {
+    const { scanSsdp } = await import('../../services/ssdp.js');
+    const { mergeTvLists, classifyMdns } = await import('../../services/discovery.js');
+    const ssdp = await scanSsdp(process.env.VITEST ? 50 : 1200);
+    const mdns = ctx.mdns.snapshot().map((row) => ({
+      id: `mdns:${row.type}:${row.ip}`,
+      name: row.name,
+      type: classifyMdns(row.type),
+      ip: row.ip,
+      port: row.port,
+      canCastPage: row.type === 'googlecast',
+      canPlayAudio: row.type === 'googlecast' || row.type === 'airplay',
+    }));
+    return {
+      tvs: mergeTvLists(ctx.tvs.list(), [...ssdp, ...mdns]),
+      castAppId: ctx.settings.raw('cast_app_id') || '',
+      pairUrl: `${ctx.net.origin()}/tv`,
+    };
+  });
+  app.post('/api/admin/tvs/dlna/play', { config: { auth: 'staff' } }, async (request) => {
+    const { dlnaSetAvTransportXml } = await import('../../services/discovery.js');
+    const body = z.object({ location: z.string().url(), streamUrl: z.string().url().optional() }).parse(request.body);
+    const trackId = ctx.player.view().trackId;
+    const origin = ctx.net.origin();
+    const streamUrl = body.streamUrl || (trackId ? `${origin}/api/stream/${trackId}` : `${origin}/api/stream/current`);
+    return { soap: dlnaSetAvTransportXml(streamUrl), location: body.location, note: 'This TV can play music, not the TV screen.' };
+  });
+  app.get('/api/admin/cast', { config: { auth: 'staff' } }, async () => {
+    const { castReceiverUrl } = await import('../../services/discovery.js');
+    const appId = ctx.settings.raw('cast_app_id') || '';
+    return { cast: castReceiverUrl(ctx.net.origin(), 'mixed', appId) };
+  });
   app.patch('/api/admin/tvs/:id', { config: { auth: 'staff' } }, async (request) => {
     const body = z
       .object({ name: z.string().max(80).optional(), screen: z.string().optional(), showNames: z.boolean().optional() })

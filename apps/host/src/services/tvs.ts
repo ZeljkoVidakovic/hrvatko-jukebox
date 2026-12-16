@@ -69,6 +69,7 @@ export class TvService {
       code: row.pairing_code,
       screen: row.screen,
       lastSeen: row.last_seen,
+      ip: row.ip,
       online: online.has(row.id),
       announce: this.currentAnnounce(row.id),
       showNames: row.show_names !== 0,

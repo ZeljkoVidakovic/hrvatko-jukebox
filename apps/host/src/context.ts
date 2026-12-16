@@ -37,6 +37,7 @@ import { TvService } from './services/tvs.js';
 import { UploadService } from './services/uploads.js';
 import { SettingsService } from './services/settings.js';
 import { BannedNamesService } from './services/banned-names.js';
+import { MdnsService } from './services/mdns.js';
 import { ReadyState } from './services/ready.js';
 import { hostVersion } from './version.js';
 
@@ -80,6 +81,7 @@ export interface HostContext {
   radio: RadioService;
   tvs: TvService;
   names: BannedNamesService;
+  mdns: MdnsService;
   ready: ReadyState;
   hostId: string;
   version: string;
@@ -208,6 +210,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
   const radio = new RadioService(db, settings, hub, queue, player, tokens, paths.radioIconsDir, readVersion());
   const tvs = new TvService(db, hub);
   const ready = new ReadyState();
+  const mdns = new MdnsService(log, config.disableMdns);
   return {
     db,
     paths,
@@ -241,6 +244,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
     radio,
     tvs,
     names,
+    mdns,
     ready,
     hostId,
     version: readVersion(),

@@ -150,5 +150,12 @@
   "guests": "Gosti",
   "importList": "Uvezi popis",
   "exportList": "Izvezi popis",
-  "screenNames": "Imena"
+  "screenNames": "Imena",
+  "discoverTvs": "Nađi TV-ove na mreži",
+  "pairTvHint": "Na TV-u otvori kratku adresu i unesi četveroznamenkasti kod ili skeniraj QR.",
+  "castReady": "Cast je spreman",
+  "castNeedsId": "Dodaj Cast App ID u postavkama da se vidi gumb Cast.",
+  "dlnaOnly": "Ovaj TV može svirati glazbu, ne i TV ekran.",
+  "playOnTv": "Sviraj glazbu na ovom TV-u",
+  "castAppId": "Google Cast App ID"
 }

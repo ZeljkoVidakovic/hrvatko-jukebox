@@ -38,6 +38,7 @@ type Settings = {
   uploadsRoot: string | null;
   dataDir: string;
   backupsDir: string;
+  castAppId?: string;
 };
 
 function errText(error: unknown, fallback: string): string {
@@ -78,6 +79,7 @@ export function SettingsForm() {
   const [currency, setCurrency] = useState('');
   const [locale, setLocale] = useState('');
   const [party, setParty] = useState('');
+  const [castAppId, setCastAppId] = useState('');
   const [applyNow, setApplyNow] = useState(false);
   const [countries, setCountries] = useState<string[]>([]);
   const [flags, setFlags] = useState<Partial<Settings>>({});
@@ -114,6 +116,7 @@ export function SettingsForm() {
       tvShowSponsors: flag('tvShowSponsors', true),
       tvShowProducts: flag('tvShowProducts', true),
       uploadsRootPath: uploads || undefined,
+      castAppId: castAppId || loaded!.castAppId || '',
     };
     void staffApi<{ restartRequired?: boolean }>('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(body) })
       .then((saved) => {
@@ -296,6 +299,10 @@ export function SettingsForm() {
           </label>
         ))}
       </fieldset>
+      <label className="flex flex-col gap-1 text-sm">
+        {t('staff.castAppId')}
+        <input className="min-h-12 rounded-xl bg-stone-900 px-3" value={castAppId || loaded.castAppId || ''} onChange={(event) => setCastAppId(event.target.value)} />
+      </label>
       <fieldset className="flex flex-col gap-2">
         <legend className="text-sm">{t('staff.tv')}</legend>
         {(['tvShowNowPlaying', 'tvShowQueue', 'tvShowQr', 'tvShowSponsors', 'tvShowProducts', 'tvShowNames'] as const).map((key) => (

@@ -1036,16 +1036,19 @@ export function TvsPanel() {
   const { t } = useI18n();
   const query = useQuery({
     queryKey: ['tvs'],
-    queryFn: () => staffApi<{ tvs: TvDevice[]; tvUrl: string }>('/api/admin/tvs'),
+    queryFn: () => staffApi<{ tvs: TvDevice[]; tvUrl: string; castAppId?: string; pairUrl?: string }>('/api/admin/tvs'),
     refetchInterval: 4000,
   });
   const [text, setText] = useState('');
   const [seconds, setSeconds] = useState('20');
   const tvs = query.data?.tvs ?? [];
   const tvUrl = query.data?.tvUrl ?? `${location.origin}/tv`;
+  const castAppId = query.data?.castAppId ?? '';
+  const [found, setFound] = useState<{ id: string; name: string; type: string; ip: string; source: string; canCastPage: boolean; canPlayAudio: boolean }[]>([]);
   return (
     <section className="flex flex-col gap-4 overflow-x-hidden">
       <p className="break-all text-sm text-amber-100/80">{tvUrl}</p>
+      <p className="text-sm text-amber-100/70">{t('staff.pairTvHint')}</p>
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -1056,7 +1059,47 @@ export function TvsPanel() {
         >
           {t('staff.copyTvLink')}
         </Button>
+        <Button
+          type="button"
+          onClick={() =>
+            void staffApi<{ tvs: typeof found }>('/api/admin/tvs/discover')
+              .then((data) => setFound(data.tvs))
+              .catch((error: unknown) => toast.error(errText(error, t('staff.discoverTvs'))))
+          }
+        >
+          {t('staff.discoverTvs')}
+        </Button>
       </div>
+      {castAppId ? (
+        <p className="text-sm">{t('staff.castReady')}</p>
+      ) : (
+        <p className="text-sm text-amber-100/70">{t('staff.castNeedsId')}</p>
+      )}
+      {found.length > 0 ? (
+        <ul className="flex flex-col gap-2">
+          {found.map((row) => (
+            <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-stone-900 px-3 py-2">
+              <span>
+                {row.name} · {row.type} · {row.ip}
+              </span>
+              {row.canPlayAudio && !row.canCastPage ? (
+                <Button
+                  tone="quiet"
+                  type="button"
+                  onClick={() =>
+                    void staffApi('/api/admin/tvs/dlna/play', { method: 'POST', body: JSON.stringify({ location: `http://${row.ip}/` }) }).then(() =>
+                      toast.success(t('staff.dlnaOnly')),
+                    )
+                  }
+                >
+                  {t('staff.playOnTv')}
+                </Button>
+              ) : null}
+              {row.canCastPage && castAppId ? <span className="text-sm">{t('staff.castReady')}</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <form
         className="flex flex-col gap-2"
         onSubmit={(event) => {

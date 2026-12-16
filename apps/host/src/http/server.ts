@@ -11,7 +11,7 @@ import { createContext, helloFrom, type BuildOptions, type HostContext } from '.
 import { certificateHosts, ensureCertificate } from '../https-cert.js';
 import { acquireInstanceLock, acquireInstanceLockWithRetry } from '../instance-lock.js';
 import { resolvePaths } from '../paths.js';
-import { choosePort } from '../listen.js';
+import { chooseJukeboxPort, choosePort } from '../listen.js';
 import { startTray, type TrayController } from '../tray.js';
 import { errorBody } from './errors.js';
 import { registerAuth, type RouteRecord } from './hooks/auth.js';
@@ -126,6 +126,7 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
   void kickoffLibraryScan(ctx);
 
   app.addHook('onClose', async () => {
+    ctx.mdns.stop();
     ctx.radio.close();
     ctx.output.stop();
     ctx.library.close();
@@ -231,13 +232,19 @@ export async function start(): Promise<void> {
   };
 
   try {
-    const port = await choosePort(async (candidate) => {
-      await app.listen({ port: candidate, host: config.host });
-    }, preferred, 20);
+    const port = explicit
+      ? await choosePort(async (candidate) => {
+          await app.listen({ port: candidate, host: config.host });
+        }, preferred, 20)
+      : await chooseJukeboxPort(async (candidate) => {
+          await app.listen({ port: candidate, host: config.host });
+        });
     settings.set('listen_port', port);
     net.setPort(port);
     const scheme = settings.get('https_enabled') ? 'https' : 'http';
     log.info(`Hrvatko Jukebox listening on ${scheme}://${config.host}:${port}`);
+    if (!explicit && port !== 80) log.info('Port 80 was busy; using the fallback port. Open http://hrvatkojukebox:' + port);
+    void app.ctx.mdns.start(port).catch((error) => log.warn('mDNS failed', error));
     try {
       fs.writeFileSync(urlFile, `${scheme}://localhost:${port}\n`);
     } catch (error) {
@@ -249,7 +256,7 @@ export async function start(): Promise<void> {
     try {
       tray = await startTray({
         disabled: config.disableTray,
-        origin: `${scheme}://localhost:${port}`,
+        origin: port === 80 ? `${scheme}://hrvatkojukebox` : `${scheme}://hrvatkojukebox:${port}`,
         dataDir: paths.dataDir,
         log,
         starting: !app.ctx.ready.ready,

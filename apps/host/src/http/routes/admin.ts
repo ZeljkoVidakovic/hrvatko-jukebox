@@ -128,6 +128,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
       if (body.partyMode === 'bar') ctx.settings.set('join_approval', 'on');
       if (body.partyMode === 'personal') ctx.settings.set('join_approval', 'off');
     }
+    if (body.castAppId != null) ctx.settings.setRaw('cast_app_id', body.castAppId.trim());
     if (body.uploadsRootPath) ctx.settings.setRaw('uploads_root_path', body.uploadsRootPath);
     if (body.radioCountries) {
       const countries = body.radioCountries.map((code) => code.toUpperCase());
@@ -285,6 +286,10 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
   <p>${users.length} people have joined. Ask guests to scan this code on the same Wi‑Fi. Guest Wi‑Fi with device isolation will not work. On Windows, set the network to Private so the firewall allows the phone in.</p>
   <div class="qr">${qr.svg}</div>
   <p><code>${escapeHtml(qr.url)}</code></p>
+  <p>On this PC: <code>http://hrvatkojukebox${ctx.settings.get('listen_port') === 80 ? '' : ':' + ctx.settings.get('listen_port')}</code>
+  · On the Wi-Fi: <code>http://hrvatkojukebox.local${ctx.settings.get('listen_port') === 80 ? '' : ':' + ctx.settings.get('listen_port')}</code>
+  · QR uses the IP so phones always reach it.</p>
+  ${ctx.settings.get('listen_port') !== 80 ? '<p>Port 80 was busy, so the jukebox is on the fallback port shown above.</p>' : ''}
   <form method="post" action="/host/ip">
     <label>LAN address <select name="ip">${options || `<option value="127.0.0.1">127.0.0.1</option>`}</select></label>
     <button type="submit">Use this address</button>
@@ -346,6 +351,7 @@ function settingsView(ctx: HostContext) {
     guestsCanQueue: ctx.settings.get('guests_can_queue'),
     guestsCanSkip: ctx.settings.get('guests_can_skip'),
     tvShowNames: ctx.settings.get('tv_show_names'),
+    castAppId: ctx.settings.raw('cast_app_id') || '',
     uploadsRoot: ctx.settings.raw('uploads_root_path'),
     dataDir: ctx.paths.dataDir,
     backupsDir: ctx.paths.backupsDir,

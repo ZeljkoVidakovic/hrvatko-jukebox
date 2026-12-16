@@ -64,7 +64,7 @@ export async function startTray(options: {
     tooltip: 'Open the jukebox',
     checked: false,
     enabled: true,
-    click: () => openUrl(`${options.origin}/`),
+    click: () => openUrl(options.origin.startsWith('http') ? options.origin : `http://hrvatkojukebox/`),
   };
   const showQr: TrayItem = {
     title: 'Show QR code',
@@ -276,9 +276,13 @@ function startupShortcut(): { exists: () => boolean; set: (enabled: boolean) => 
 
 function copyBundledIcon(dest: string): boolean {
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const file = [path.resolve(here, '../assets/tray.ico'), path.resolve(here, '../../assets/tray.ico')].find((item) =>
-    fs.existsSync(item),
-  );
+  const file = [
+    path.resolve(here, '../../../../packaging/windows/hrvatko-jukebox.ico'),
+    path.resolve(here, '../../../../../packaging/windows/hrvatko-jukebox.ico'),
+    path.resolve(here, '../../../hrvatko-jukebox.ico'),
+    path.resolve(here, '../assets/tray.ico'),
+    path.resolve(here, '../../assets/tray.ico'),
+  ].find((item) => fs.existsSync(item));
   if (!file) return false;
   fs.copyFileSync(file, dest);
   return true;
