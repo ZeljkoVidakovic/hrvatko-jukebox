@@ -1,9 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PlaybackView } from '@hrvatko-jukebox/shared';
 import type { Logger } from '../logger.js';
 import { planPrefetch, shouldAdvancePrefetched } from './gapless.js';
 import type { LiveHub } from './hub.js';
+import { loadfileCommand, playbackFailedMessage } from './loadfile.js';
 import { MpvIpc, type MpvEvent } from './mpv-ipc.js';
 import type { QueueService } from './queue.js';
 import type { SettingsService } from './settings.js';
@@ -34,6 +36,11 @@ export class PlayerService {
   private playlistLength = 0;
   private prefetchedId: number | null = null;
   private autoplayBurst = 0;
+  private lastError: string | null = null;
+  private muted = false;
+  lastLoadfile: Array<string | number> | null = null;
+  lastReplaceLoadfile: Array<string | number> | null = null;
+  mpvVersion: string | null = null;
   available = false;
 
   constructor(
@@ -77,10 +84,14 @@ export class PlayerService {
     if (!this.available || !this.mpv) return;
     this.expectingStop = this.fileLoaded;
     try {
-      await this.mpv.command(['loadfile', url, 'replace']);
+      const command = loadfileCommand(url, 'replace');
+      this.lastLoadfile = command;
+      this.lastReplaceLoadfile = command;
+      await this.mpv.command(command);
       this.fileLoaded = true;
     } catch (error) {
       this.log.warn('radio load failed', error);
+      this.failPlayback(error);
       this.radioHooks?.onStreamError();
     }
   }
@@ -136,13 +147,14 @@ export class PlayerService {
     this.mpv = null;
     this.available = false;
     if (previous) await previous.stop();
+    this.mpvVersion = probeMpvVersion(this.opts.playerBin || this.opts.mpvPath, this.log);
     const mpv = new MpvIpc(
       this.opts.ipcPath,
       this.log,
       this.opts.playerBin,
       this.opts.mpvPath,
       this.opts.logFile,
-      this.settings.get('volume'),
+      this.muted ? 0 : this.settings.get('volume'),
     );
     const ok = await mpv.start();
     this.mpv = mpv;
@@ -223,6 +235,8 @@ export class PlayerService {
       state: this.currentItemId == null ? 'idle' : this.paused ? 'paused' : 'playing',
       serverTimeMs: Date.now(),
       volume: this.settings.get('volume'),
+      lastError: this.lastError,
+      muted: this.muted,
     };
   }
 
@@ -305,8 +319,11 @@ export class PlayerService {
     if (!this.available || !this.mpv) return false;
     this.expectingStop = this.fileLoaded;
     try {
-      const start = startMs > 500 ? `start=${(startMs / 1000).toFixed(3)}` : 'start=0';
-      await this.mpv.command(['loadfile', resolved.file, 'replace', start]);
+      const command = loadfileCommand(resolved.file, 'replace', startMs);
+      this.lastLoadfile = command;
+      this.lastReplaceLoadfile = command;
+      await this.mpv.command(command);
+      this.lastError = null;
       this.fileLoaded = true;
       this.playlistLength = 1;
       this.prefetchedId = null;
@@ -314,12 +331,14 @@ export class PlayerService {
       return true;
     } catch (error) {
       this.log.warn('loadfile failed', error);
+      this.failPlayback(error);
       this.fileLoaded = false;
       if (resuming || !this.available) return false;
       this.queue.markPlayed(itemId, false, 'error');
       this.currentItemId = null;
       const next = this.queue.nextQueuedId();
       if (next) await this.playItem(next);
+      else await this.idle();
       return false;
     }
   }
@@ -392,6 +411,10 @@ export class PlayerService {
   }
 
   async previous(): Promise<void> {
+    if (this.positionMs > 3000) {
+      await this.seek(0);
+      return;
+    }
     const trackId = this.queue?.previousTrackId() ?? null;
     if (trackId == null) {
       if (this.currentItemId != null) await this.seek(0);
@@ -425,7 +448,9 @@ export class PlayerService {
         const resolved = this.queue.trackFile(action.itemId);
         if (!resolved || !fs.existsSync(resolved.file)) continue;
         try {
-          await this.mpv.command(['loadfile', resolved.file, 'append']);
+          const command = loadfileCommand(resolved.file, 'append');
+          this.lastLoadfile = command;
+          await this.mpv.command(command);
           this.prefetchedId = action.itemId;
           this.playlistLength += 1;
         } catch (error) {
@@ -445,18 +470,26 @@ export class PlayerService {
   }
 
   async seek(positionMs: number): Promise<void> {
-    this.positionMs = positionMs;
+    const duration = this.durationMs ?? positionMs;
+    const next = Math.max(0, Math.min(duration, positionMs));
+    this.positionMs = next;
     this.lastSaved = Date.now();
-    if (this.currentItemId != null) this.queue?.savePosition(this.currentItemId, positionMs);
-    if (this.available) await this.mpv?.command(['seek', positionMs / 1000, 'absolute']);
+    if (this.currentItemId != null) this.queue?.savePosition(this.currentItemId, next);
+    if (this.available) await this.mpv?.command(['seek', next / 1000, 'absolute']);
     this.broadcastTick();
+  }
+
+  async seekBy(deltaMs: number): Promise<void> {
+    await this.seek(this.positionMs + deltaMs);
   }
 
   async preview(file: string): Promise<void> {
     if (!this.available || !this.mpv) return;
     this.previewing = true;
     this.expectingStop = this.fileLoaded;
-    await this.mpv.command(['loadfile', file, 'replace']);
+    const command = loadfileCommand(file, 'replace');
+    this.lastLoadfile = command;
+    await this.mpv.command(command);
   }
 
   async property(name: string): Promise<unknown> {
@@ -482,7 +515,26 @@ export class PlayerService {
   async setVolume(volume: number): Promise<void> {
     const clamped = Math.max(0, Math.min(100, volume));
     this.settings.set('volume', clamped);
-    if (this.available) await this.mpv?.command(['set_property', 'volume', clamped]);
+    if (this.available && !this.muted) await this.mpv?.command(['set_property', 'volume', clamped]);
+    this.broadcastTick();
+  }
+
+  async setMuted(muted: boolean): Promise<void> {
+    this.muted = muted;
+    if (this.available) {
+      await this.mpv?.command(['set_property', 'volume', muted ? 0 : this.settings.get('volume')]);
+    }
+    this.broadcastTick();
+  }
+
+  private failPlayback(error: unknown): void {
+    this.lastError = playbackFailedMessage(error);
+    this.hub.broadcast({
+      type: 'notice',
+      level: 'error',
+      code: 'PLAYBACK_FAILED',
+      message: this.lastError,
+    });
     this.broadcastTick();
   }
 
@@ -590,5 +642,21 @@ export class PlayerService {
 
   private broadcastTick(): void {
     this.hub.broadcast({ type: 'playback.tick', ...this.view() });
+  }
+}
+
+export function probeMpvVersion(bin: string, log?: Logger): string | null {
+  try {
+    const result = execFileSync(bin.endsWith('.ts') ? process.execPath : bin, bin.endsWith('.ts') ? ['--import', 'tsx', bin, '--version'] : ['--version'], {
+      encoding: 'utf8',
+      timeout: 4000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const line = result.trim().split('\n')[0] ?? '';
+    if (line) log?.info(`mpv ${line}`);
+    return line || null;
+  } catch (error) {
+    log?.warn('mpv --version failed', error);
+    return null;
   }
 }

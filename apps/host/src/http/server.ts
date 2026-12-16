@@ -39,7 +39,9 @@ export type { BuildOptions };
 export async function buildServer(options: BuildOptions & { serveHttps?: boolean } = {}): Promise<FastifyInstance> {
   const ctx = createContext(options);
   if (!runningFromBuild() && !process.env.VITEST && !ctx.paths.webDist) ctx.net.useWebPort(5173);
+  ctx.ready.mark('server');
   await ctx.player.start();
+  ctx.ready.mark('player');
   await ctx.output.restore();
   ctx.output.start();
   const https =
@@ -103,7 +105,15 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
   });
 
   app.get('/api/hello', { config: { auth: 'public' } }, async () => helloResponseSchema.parse(helloFrom(ctx)));
-  app.get('/api/health', { config: { auth: 'public' } }, async () => ({ ok: true }));
+  app.get('/api/health', { config: { auth: 'public' } }, async (_request, reply) => {
+    reply.header('access-control-allow-origin', '*');
+    return ctx.ready.view();
+  });
+  app.get('/starting.html', { config: { auth: 'public' } }, async (_request, reply) => {
+    const file = startingHtmlPath();
+    if (!file) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+    return reply.type('text/html; charset=utf-8').send(fs.readFileSync(file, 'utf8'));
+  });
   registerLibraryRoutes(app, ctx);
   registerQueueRoutes(app, ctx);
   registerPlayerRoutes(app, ctx);
@@ -113,6 +123,7 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
   registerBridgeRoutes(app, ctx);
   registerRadioRoutes(app, ctx);
   registerTvRoutes(app, ctx);
+  void kickoffLibraryScan(ctx);
 
   app.addHook('onClose', async () => {
     ctx.radio.close();
@@ -140,6 +151,33 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
 
 function runningFromBuild(): boolean {
   return fileURLToPath(import.meta.url).includes(`${path.sep}dist${path.sep}`);
+}
+
+function startingHtmlPath(): string | null {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(here, '../../../../packaging/windows/starting.html'),
+    path.resolve(here, '../../../../../packaging/windows/starting.html'),
+    path.resolve(here, '../../../starting.html'),
+    path.resolve(process.cwd(), 'packaging/windows/starting.html'),
+    path.resolve(process.cwd(), 'starting.html'),
+  ];
+  return candidates.find((file) => fs.existsSync(file)) ?? null;
+}
+
+async function kickoffLibraryScan(ctx: HostContext): Promise<void> {
+  try {
+    const roots = ctx.library.listRoots().filter((root) => root.enabled);
+    if (roots.length === 0) {
+      ctx.ready.mark('scan');
+      return;
+    }
+    await Promise.all(roots.map((root) => ctx.library.scanRoot(root.id)));
+  } catch (error) {
+    ctx.log.warn('startup library scan failed', error);
+  } finally {
+    ctx.ready.mark('scan');
+  }
 }
 
 async function httpsCredentials(ctx: HostContext): Promise<{ key: Buffer; cert: Buffer }> {
@@ -214,6 +252,17 @@ export async function start(): Promise<void> {
         origin: `${scheme}://localhost:${port}`,
         dataDir: paths.dataDir,
         log,
+        starting: !app.ctx.ready.ready,
+        onPlayPause: () => {
+          if (app.ctx.player.view().state === 'playing') void app.ctx.player.pause();
+          else void app.ctx.player.resume();
+        },
+        onNext: () => {
+          void app.ctx.player.next();
+        },
+        onPrevious: () => {
+          void app.ctx.player.previous();
+        },
         onQuit: () => {
           void shutdown(0, 'tray quit');
         },
@@ -233,6 +282,13 @@ export async function start(): Promise<void> {
           });
         },
       });
+      if (tray && app.ctx.ready.ready) tray.setReady();
+      const readyWatch = setInterval(() => {
+        if (!app.ctx.ready.ready) return;
+        tray?.setReady();
+        clearInterval(readyWatch);
+      }, 400);
+      readyWatch.unref?.();
     } catch (error) {
       // The tray is a convenience. A tray failure must not stop the jukebox.
       log.warn(`Tray failed to start. Use ${scheme}://localhost:${port}/host`, error);

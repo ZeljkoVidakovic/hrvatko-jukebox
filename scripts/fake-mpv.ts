@@ -8,6 +8,11 @@ import net from 'node:net';
 
 const args = process.argv.slice(2);
 
+if (args.includes('--version')) {
+  process.stdout.write('mpv 0.42.0-fake Copyright © fake-mpv\n');
+  process.exit(0);
+}
+
 function option(name: string): string | undefined {
   const prefix = `${name}=`;
   const found = args.find((arg) => arg.startsWith(prefix));
@@ -166,7 +171,8 @@ function handle(message: { command?: unknown[]; request_id?: number }): void {
     stopTimers();
     playlist = [file];
     timePos = 0;
-    const start = /^start=(\d+(?:\.\d+)?)$/.exec(String(command[3] ?? ''));
+    const startArg = command.find((part) => typeof part === 'string' && /^start=/.test(part));
+    const start = /^start=(\d+(?:\.\d+)?)$/.exec(String(startArg ?? ''));
     if (start) timePos = Number(start[1]);
     reply(id, null);
     playAt(0);

@@ -225,6 +225,8 @@ export function HelpPanel() {
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-lg">{t('bar.help')}</h2>
+      <p className="text-sm text-amber-100/70">{t('bluetoothHelp')}</p>
+      <p className="text-sm text-amber-100/70">{t('phoneLockedWarn')}</p>
       <ul className="flex flex-col gap-2">
         {messages.map((message) => (
           <li key={message.id} className="rounded-xl bg-stone-900 px-3 py-2">

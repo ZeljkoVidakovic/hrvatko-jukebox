@@ -57,6 +57,14 @@ export const volumeBodySchema = z.object({
   volume: z.number().min(0).max(100),
 });
 
+export const muteBodySchema = z.object({
+  muted: z.boolean(),
+});
+
+export const nudgeBodySchema = z.object({
+  deltaMs: z.number().int().min(-60_000).max(60_000),
+});
+
 export const outputSelectSchema = z.object({
   name: z.string().min(1),
 });

@@ -36,6 +36,7 @@ import { TokenService } from './services/tokens.js';
 import { TvService } from './services/tvs.js';
 import { UploadService } from './services/uploads.js';
 import { SettingsService } from './services/settings.js';
+import { ReadyState } from './services/ready.js';
 import { hostVersion } from './version.js';
 
 export interface BuildOptions {
@@ -77,6 +78,7 @@ export interface HostContext {
   bridge: BridgeService;
   radio: RadioService;
   tvs: TvService;
+  ready: ReadyState;
   hostId: string;
   version: string;
   stopTimers: () => void;
@@ -201,6 +203,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
   player.attachBridge(bridge);
   const radio = new RadioService(db, settings, hub, queue, player, tokens, paths.radioIconsDir, readVersion());
   const tvs = new TvService(db, hub);
+  const ready = new ReadyState();
   return {
     db,
     paths,
@@ -233,6 +236,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
     bridge,
     radio,
     tvs,
+    ready,
     hostId,
     version: readVersion(),
     stopTimers: () => clearInterval(timer),

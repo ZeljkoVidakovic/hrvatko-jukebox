@@ -23,24 +23,28 @@ const MIME: Record<string, string> = {
 
 export function registerMediaRoutes(app: FastifyInstance, ctx: HostContext): void {
   app.get('/api/stream-token/:trackId', { config: { auth: 'user' } }, async (request) => {
-    const params = z.object({ trackId: z.coerce.number().int().positive() }).parse(request.params);
+    const params = z.object({ trackId: z.string() }).parse(request.params);
     const userId = request.userId ?? ctx.queue.hostUserId;
-    const track = ctx.library.getTrack(params.trackId);
+    const trackId = params.trackId === 'current' ? ctx.player.view().trackId : Number(params.trackId);
+    if (!trackId || !Number.isInteger(trackId) || trackId < 1) throw new HttpError(404, 'NOT_FOUND', 'Nothing playing');
+    const track = ctx.library.getTrack(trackId);
     if (!track) throw new HttpError(404, 'NOT_FOUND', 'Track not found');
     if (!request.isAdmin && request.staffRole !== 'admin' && request.staffRole !== 'owner') {
       if (!ctx.sources.guestMayStream(userId, track, ctx.queue.partyId)) {
         throw new HttpError(403, 'SOURCE_NOT_ALLOWED', 'That song is not in a folder guests can use');
       }
     }
-    return ctx.tokens.sign(params.trackId, userId);
+    return ctx.tokens.sign(trackId, userId);
   });
 
   app.get('/api/stream/:trackId', { config: { auth: 'public' } }, async (request, reply) => {
-    const params = z.object({ trackId: z.coerce.number().int().positive() }).parse(request.params);
+    const params = z.object({ trackId: z.string() }).parse(request.params);
+    const trackId = params.trackId === 'current' ? ctx.player.view().trackId : Number(params.trackId);
+    if (!trackId || !Number.isInteger(trackId) || trackId < 1) throw new HttpError(404, 'NOT_FOUND', 'Nothing playing');
     const query = z.object({ st: z.string().optional(), transcode: z.string().optional() }).parse(request.query);
-    const who = authorised(ctx, request, params.trackId, query.st);
+    const who = authorised(ctx, request, trackId, query.st);
     if (!who) throw new HttpError(401, 'UNAUTHORIZED', 'Sign in to listen');
-    const track = ctx.library.getTrack(params.trackId);
+    const track = ctx.library.getTrack(trackId);
     const root = track ? ctx.library.listRoots().find((item) => item.id === track.root_id) : undefined;
     if (!track || !root) throw new HttpError(404, 'NOT_FOUND', 'Track not found');
     if (who.userId && !who.staff) {

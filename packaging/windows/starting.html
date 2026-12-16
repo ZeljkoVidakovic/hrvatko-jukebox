@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hrvatko Jukebox is starting…</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: Georgia, "Times New Roman", serif;
+        background: #1c1917;
+        color: #fef3c7;
+      }
+      main { width: min(28rem, calc(100vw - 2rem)); padding: 1.5rem; }
+      h1 { font-size: 1.6rem; font-weight: 600; margin: 0 0 0.75rem; }
+      p { margin: 0.4rem 0; color: #fde68a; }
+      .spin {
+        width: 2.25rem;
+        height: 2.25rem;
+        border: 3px solid #44403c;
+        border-top-color: #f59e0b;
+        border-radius: 999px;
+        animation: spin 0.9s linear infinite;
+        margin-bottom: 1rem;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      ol { padding-left: 1.2rem; color: #d6d3d1; }
+      li.done { color: #86efac; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="spin" aria-hidden="true"></div>
+      <h1>Hrvatko Jukebox is starting…</h1>
+      <p id="status">Starting server</p>
+      <ol id="steps"></ol>
+      <p id="slow" hidden>Taking longer than usual – check the tray icon / logs</p>
+    </main>
+    <script>
+      const ports = [80, 8787, 8788, 8789, 8790, 8791, 8792, 8793, 8794, 8795];
+      const started = Date.now();
+      const statusEl = document.getElementById('status');
+      const stepsEl = document.getElementById('steps');
+      const slowEl = document.getElementById('slow');
+
+      async function poll() {
+        if (Date.now() - started > 60000) slowEl.hidden = false;
+        for (const port of ports) {
+          try {
+            const res = await fetch('http://127.0.0.1:' + port + '/api/health', { cache: 'no-store' });
+            if (!res.ok) continue;
+            const body = await res.json();
+            const steps = Array.isArray(body.steps) ? body.steps : [];
+            stepsEl.innerHTML = steps
+              .map(function (step) {
+                return '<li class="' + (step.done ? 'done' : '') + '">' + String(step.label || step.id) + '</li>';
+              })
+              .join('');
+            const next = steps.find(function (step) { return !step.done; });
+            statusEl.textContent = next ? next.label : 'Ready';
+            if (body.ready) {
+              location.replace('http://127.0.0.1:' + port + '/');
+              return;
+            }
+            break;
+          } catch (err) {
+            /* host not listening on this port yet */
+          }
+        }
+        setTimeout(poll, 400);
+      }
+      poll();
+    </script>
+  </body>
+</html>

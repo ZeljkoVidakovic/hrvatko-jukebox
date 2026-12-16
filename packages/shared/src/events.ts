@@ -49,6 +49,8 @@ export interface PlaybackView {
   state: 'playing' | 'paused' | 'idle';
   serverTimeMs: number;
   volume: number;
+  lastError?: string | null;
+  muted?: boolean;
 }
 
 export interface QuotaView {
