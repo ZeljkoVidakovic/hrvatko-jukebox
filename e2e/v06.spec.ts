@@ -17,6 +17,10 @@ test('approval, banned name, TV ticker and a valid loadfile', async ({ page, req
     /* join form */
   } else if (await page.getByRole('button', { name: 'Log out' }).isVisible().catch(() => false)) {
     await page.getByRole('button', { name: 'Log out' }).click();
+  } else {
+    await expect(
+      page.getByRole('button', { name: 'Music & Queue' }).or(page.getByPlaceholder('Admin password')),
+    ).toBeVisible({ timeout: 15_000 });
   }
   await page.goto('/?as=guest');
 

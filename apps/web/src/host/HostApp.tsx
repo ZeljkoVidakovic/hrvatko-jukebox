@@ -1,7 +1,7 @@
 import type { HelloResponse } from '@hrvatko-jukebox/shared';
 import { useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
-import { AdminLibrary, OutputPanel, PartySettings } from '../App';
+import { AdminLibrary, LibrarySearch, OutputPanel, PartySettings } from '../App';
 import { adminToken, api } from '../api';
 import { applyTheme } from '../brand';
 import { NowPlaying } from '../components/NowPlaying';
@@ -52,6 +52,7 @@ export function HostApp() {
         music={
           <>
             <PartySettings />
+            <LibrarySearch />
             <OutputPanel />
             <AdminLibrary />
           </>

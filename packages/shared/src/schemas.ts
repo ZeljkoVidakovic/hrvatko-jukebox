@@ -95,6 +95,22 @@ export const rootBodySchema = z.object({
   label: z.string().max(80).optional(),
 });
 
+export const libraryMoveSchema = z.object({
+  trackIds: z.array(z.number().int().positive()).min(1).max(200),
+  destRootId: z.number().int().positive(),
+  destDir: z.string().max(400).optional().default(''),
+});
+
+export const libraryMergeSchema = z.object({
+  rootId: z.number().int().positive(),
+  fromDir: z.string().min(1).max(400),
+  toDir: z.string().min(1).max(400),
+});
+
+export const libraryDeleteSchema = z.object({
+  trackIds: z.array(z.number().int().positive()).min(1).max(200),
+});
+
 export const settingsPatchSchema = z
   .object({
     partyMode: z.enum(['personal', 'party', 'bar']).optional(),

@@ -178,7 +178,7 @@ export function App() {
   );
 }
 
-function LibrarySearch() {
+export function LibrarySearch() {
   const { t } = useI18n();
   const [q, setQ] = useState('');
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -437,6 +437,7 @@ export function PartySettings() {
   const [guestsCanAdd, setGuestsCanAdd] = useState(true);
   const [trustPc, setTrustPc] = useState(true);
   const [needQr, setNeedQr] = useState(false);
+  const [theme, setTheme] = useState('amber');
   const [limitLocked, setLimitLocked] = useState(false);
   const [applyNow, setApplyNow] = useState(false);
   const [note, setNote] = useState('');
@@ -450,6 +451,7 @@ export function PartySettings() {
       guestsCanQueue: boolean;
       trustThisPc?: boolean;
       requireQrToJoin?: boolean;
+      theme?: string;
       limitLockedByEvent: boolean;
     }>('/api/admin/settings').then((settings) => {
       setMode(settings.partyMode);
@@ -464,6 +466,7 @@ export function PartySettings() {
       setGuestsCanAdd(settings.guestsCanQueue);
       setTrustPc(settings.trustThisPc !== false);
       setNeedQr(Boolean(settings.requireQrToJoin));
+      setTheme(settings.theme || 'amber');
       setLimitLocked(settings.limitLockedByEvent);
     }).catch(() => undefined);
   }, []);
@@ -517,6 +520,24 @@ export function PartySettings() {
           }}
         />
         {t('requireQr')}
+      </label>
+      <label className="flex min-h-12 items-center gap-2 text-sm">
+        {t('themeLabel')}
+        <select
+          className="min-h-12 flex-1 rounded-xl bg-stone-900 px-2"
+          value={theme}
+          onChange={(event) => {
+            const next = event.target.value;
+            setTheme(next);
+            applyTheme(next);
+            void api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify({ theme: next }) });
+          }}
+        >
+          <option value="amber">{t('themeAmber')}</option>
+          <option value="ocean">{t('themeOcean')}</option>
+          <option value="forest">{t('themeForest')}</option>
+          <option value="light">{t('themeLight')}</option>
+        </select>
       </label>
       <div className="flex flex-wrap gap-2">
         <input className="w-24 rounded-lg bg-stone-900 px-2 py-2" value={limit} onChange={(event) => setLimit(event.target.value)} />
@@ -668,10 +689,17 @@ export function AdminLibrary() {
   const [error, setError] = useState<string | null>(null);
   const [importUrl, setImportUrl] = useState('');
   const [importFolder, setImportFolder] = useState('');
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [destDir, setDestDir] = useState('');
+  const [fromDir, setFromDir] = useState('');
+  const [toDir, setToDir] = useState('');
 
   async function refresh() {
     const data = await api<{ roots: LibraryRoot[] }>('/api/admin/library/roots');
     setRoots(data.roots);
+    const listed = await api<{ tracks: Track[] }>('/api/library/tracks?limit=200');
+    setTracks(listed.tracks);
   }
 
   useEffect(() => {
@@ -802,6 +830,153 @@ export function AdminLibrary() {
           </li>
         ))}
       </ul>
+      <LibraryFiles
+        tracks={tracks}
+        selected={selected}
+        destDir={destDir}
+        fromDir={fromDir}
+        toDir={toDir}
+        roots={roots}
+        onToggle={(id) => setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))}
+        onDest={setDestDir}
+        onFrom={setFromDir}
+        onTo={setToDir}
+        onDone={() => void refresh().then(() => setSelected([]))}
+        onError={setError}
+      />
+    </section>
+  );
+}
+
+function LibraryFiles({
+  tracks,
+  selected,
+  destDir,
+  fromDir,
+  toDir,
+  roots,
+  onToggle,
+  onDest,
+  onFrom,
+  onTo,
+  onDone,
+  onError,
+}: {
+  tracks: Track[];
+  selected: number[];
+  destDir: string;
+  fromDir: string;
+  toDir: string;
+  roots: LibraryRoot[];
+  onToggle: (id: number) => void;
+  onDest: (dir: string) => void;
+  onFrom: (dir: string) => void;
+  onTo: (dir: string) => void;
+  onDone: () => void;
+  onError: (message: string) => void;
+}) {
+  const { t } = useI18n();
+  const dirs = [...new Set(tracks.map((track) => track.relDir).filter(Boolean))];
+  const rootId = roots[0]?.id;
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-amber-200/15 p-3">
+      <h3 className="text-sm font-medium">{t('library')}</h3>
+      <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
+        {tracks.map((track) => (
+          <li key={track.id}>
+            <label className="flex min-h-12 items-center gap-2 text-sm">
+              <input type="checkbox" checked={selected.includes(track.id)} onChange={() => onToggle(track.id)} />
+              <span className="min-w-0 truncate">
+                {track.title}
+                {track.relDir ? ` · ${track.relDir}` : ''}
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <label className="flex min-h-12 items-center gap-2 text-sm">
+        {t('destFolder')}
+        <select className="min-h-12 flex-1 rounded-xl bg-stone-900 px-2" value={destDir} onChange={(event) => onDest(event.target.value)}>
+          <option value="">{t('root')}</option>
+          {dirs.map((dir) => (
+            <option key={dir} value={dir}>
+              {dir}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        className="min-h-12 rounded-xl bg-stone-800"
+        disabled={selected.length === 0 || rootId == null}
+        onClick={() => {
+          if (rootId == null) return;
+          void api('/api/admin/library/tracks/move', {
+            method: 'POST',
+            body: JSON.stringify({ trackIds: selected, destRootId: rootId, destDir }),
+          })
+            .then(onDone)
+            .catch((err: unknown) => onError(err instanceof Error ? err.message : t('couldNotSave')));
+        }}
+      >
+        {t('moveSongs')}
+      </button>
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <label className="flex min-h-12 min-w-0 flex-1 items-center gap-2 text-sm">
+          {t('fromFolder')}
+          <select className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-2" value={fromDir} onChange={(event) => onFrom(event.target.value)}>
+            <option value="">{t('selectFolder')}</option>
+            {dirs.map((dir) => (
+              <option key={`from-${dir}`} value={dir}>
+                {dir}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex min-h-12 min-w-0 flex-1 items-center gap-2 text-sm">
+          {t('toFolder')}
+          <select className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-2" value={toDir} onChange={(event) => onTo(event.target.value)}>
+            <option value="">{t('selectFolder')}</option>
+            {dirs.map((dir) => (
+              <option key={`to-${dir}`} value={dir}>
+                {dir}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="min-h-12 rounded-xl bg-stone-800 px-4"
+          disabled={!fromDir || !toDir || rootId == null}
+          onClick={() => {
+            if (rootId == null) return;
+            void api('/api/admin/library/folders/merge', {
+              method: 'POST',
+              body: JSON.stringify({ rootId, fromDir, toDir }),
+            })
+              .then(onDone)
+              .catch((err: unknown) => onError(err instanceof Error ? err.message : t('couldNotSave')));
+          }}
+        >
+          {t('mergeFolders')}
+        </button>
+      </div>
+      <button
+        type="button"
+        className="min-h-12 rounded-xl bg-red-900/80"
+        disabled={selected.length === 0}
+        onClick={() => {
+          if (!window.confirm(t('confirmDelete'))) return;
+          void api('/api/admin/library/tracks/delete', {
+            method: 'POST',
+            body: JSON.stringify({ trackIds: selected }),
+          })
+            .then(onDone)
+            .catch((err: unknown) => onError(err instanceof Error ? err.message : t('couldNotSave')));
+        }}
+      >
+        {t('deleteSongs')}
+      </button>
     </section>
   );
 }
