@@ -618,8 +618,9 @@ export class PlayerService {
     }
     if (message.event === 'property-change' && message.name === 'time-pos' && typeof message.data === 'number') {
       const next = message.data * 1000;
-      // A fresh player reports 0 before the restored start position is applied.
-      if (next + 1000 < this.positionMs && Date.now() - this.lastSaved < 1500) return;
+      // Ignore stale IPC time-pos after a seek: mpv still reports 0 on a restore,
+      // or the old position after Previous/rewind, until the seek command lands.
+      if (Math.abs(next - this.positionMs) > 1000 && Date.now() - this.lastSaved < 1500) return;
       this.positionMs = next;
       const now = Date.now();
       if (this.currentItemId != null && now - this.lastSaved > 5000) {
