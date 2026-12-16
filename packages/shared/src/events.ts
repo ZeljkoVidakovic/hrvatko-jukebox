@@ -1,4 +1,4 @@
-export type PartyMode = 'personal' | 'party';
+export type PartyMode = 'personal' | 'party' | 'bar';
 export type QueueMode = 'fifo' | 'fair';
 export type OutputMode = 'host' | 'bridge' | 'clients';
 export type PlayerMode = 'queue' | 'radio';
@@ -12,6 +12,8 @@ export interface HelloResponse {
   partyMode: PartyMode;
   joinLocked: boolean;
   setupRequired: boolean;
+  guestsCanQueue?: boolean;
+  tokensEnabled?: boolean;
 }
 
 export interface TrackSummary {
@@ -64,7 +66,14 @@ export type ServerMessage =
       rev: number;
       queue: { rev: number; nowPlaying: QueueItemView | null; items: QueueItemView[] };
       playback: PlaybackView;
-      settingsPublic: Record<string, unknown>;
+      settingsPublic: {
+        partyMode?: PartyMode;
+        joinLocked?: boolean;
+        skipEnabled?: boolean;
+        skipPriceMinor?: number;
+        guestsCanQueue?: boolean;
+        tokensEnabled?: boolean;
+      } & Record<string, unknown>;
       quota: QuotaView | null;
     }
   | { type: 'queue.updated'; rev: number; items: QueueItemView[]; nowPlaying: QueueItemView | null }

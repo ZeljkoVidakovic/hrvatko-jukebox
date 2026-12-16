@@ -227,7 +227,35 @@ describe('queue fairness', () => {
       headers: borna,
       payload: { trackId: tracks[2]!.id },
     });
-    expect(personal.statusCode).toBe(403);
+    expect(personal.statusCode).toBe(201);
+    const bornaMe = await app.inject({ method: 'GET', url: '/api/me', headers: borna });
+    await app.inject({
+      method: 'POST',
+      url: `/api/admin/users/${bornaMe.json().user.id}/clear-queue`,
+      headers: admin,
+      payload: {},
+    });
+
+    await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/settings',
+      headers: admin,
+      payload: { guestsCanQueue: false },
+    });
+    const locked = await app.inject({
+      method: 'POST',
+      url: '/api/queue',
+      headers: guest,
+      payload: { trackId: tracks[0]!.id },
+    });
+    expect(locked.statusCode).toBe(403);
+    expect(locked.json().error.code).toBe('GUESTS_CANNOT_ADD');
+    await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/settings',
+      headers: admin,
+      payload: { guestsCanQueue: true },
+    });
 
     await app.inject({
       method: 'PATCH',

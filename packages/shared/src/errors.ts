@@ -38,6 +38,8 @@ export const ErrorCodes = {
   CURRENCY_LOCKED: 'CURRENCY_LOCKED',
   STALE_REV: 'STALE_REV',
   TAB_LIMIT: 'TAB_LIMIT',
+  LABEL_TAKEN: 'LABEL_TAKEN',
+  TABLE_IN_USE: 'TABLE_IN_USE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

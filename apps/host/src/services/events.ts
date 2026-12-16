@@ -245,6 +245,16 @@ export class EventService {
     return party;
   }
 
+  applyQueueLimit(): { applied: boolean } {
+    const party = currentParty(this.db);
+    if (!party?.settings_snapshot) return { applied: false };
+    const snap = JSON.parse(party.settings_snapshot) as Record<string, unknown>;
+    snap.per_user_limit = this.settings.get('per_user_limit');
+    this.db.prepare('UPDATE parties SET settings_snapshot = ? WHERE id = ?').run(JSON.stringify(snap), party.id);
+    this.queue.publish();
+    return { applied: true };
+  }
+
   private snapshot(): string {
     const keys = [
       'per_user_limit',

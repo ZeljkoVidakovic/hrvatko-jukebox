@@ -81,6 +81,10 @@ export function FloorBoard({ mode }: { mode: 'edit' | 'live' | 'pick' }) {
   const [zoom, setZoom] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
   const drag = useRef<{ key: string; dx: number; dy: number; resize: boolean } | null>(null);
+  const tableList = useQuery({
+    queryKey: ['floor-table-labels'],
+    queryFn: () => staffApi<{ tables: { id: number; label: string; qrToken?: string }[]; nextLabel: string }>('/api/tables'),
+  });
   const loadedKey = mode === 'pick' ? `pick-${plan?.id}` : `live-${plan?.id}-${live.data?.plan?.layout_rev}`;
   const [seen, setSeen] = useState('');
   if (plan && loadedKey !== seen && (mode === 'pick' || live.data)) {
@@ -142,15 +146,20 @@ export function FloorBoard({ mode }: { mode: 'edit' | 'live' | 'pick' }) {
   }
 
   function add(kind: string) {
-    const n = view.filter((item) => item.group === 'table').length + 1;
     const table = kind.startsWith('table');
+    const taken = new Set(view.filter((item) => item.group === 'table').map((item) => item.label));
+    let next = Number(tableList.data?.nextLabel ?? 1);
+    if (!Number.isFinite(next) || next < 1) next = 1;
+    while (taken.has(String(next))) next += 1;
+    const key = `${kind}-${Date.now()}`;
+    setSelected(key);
     commit([
       ...view,
       {
-        key: `${kind}-${Date.now()}`,
+        key,
         group: table ? 'table' : 'item',
         kind,
-        label: table ? String(n) : '',
+        label: table ? String(next) : '',
         seats: 4,
         x: 40,
         y: 40,
@@ -187,14 +196,14 @@ export function FloorBoard({ mode }: { mode: 'edit' | 'live' | 'pick' }) {
         h: item.h,
         rotation: item.rotation,
       }));
-    void staffApi(`/api/floor/plans/${plan.id}`, {
+    void staffApi<{ rev: number }>(`/api/floor/plans/${plan.id}`, {
       method: 'PUT',
-      body: JSON.stringify({ baseRev: plan.layout_rev, tables, zones: [], items }),
+      body: JSON.stringify({ baseRev: live.data?.plan?.layout_rev ?? plan.layout_rev, tables, zones: [], items }),
     })
-      .then(() => {
+      .then(async () => {
         toast.success(t('staff.savePlan'));
+        await Promise.all([plans.refetch(), live.refetch(), tableList.refetch()]);
         setSeen('');
-        return plans.refetch();
       })
       .catch((error: unknown) => toast.error(error instanceof Error ? error.message : t('staff.floor')));
   }
@@ -210,7 +219,7 @@ export function FloorBoard({ mode }: { mode: 'edit' | 'live' | 'pick' }) {
         </Button>
       </div>
       {editing ? (
-        <div className="hidden flex-wrap gap-2 md:flex">
+        <div className="hidden flex-wrap gap-2 sm:flex">
           {OBJECTS.map(([kind, key]) => (
             <Button key={kind} type="button" tone="quiet" onClick={() => add(kind)}>
               {t(key)}
@@ -253,7 +262,7 @@ export function FloorBoard({ mode }: { mode: 'edit' | 'live' | 'pick' }) {
           </Button>
         </div>
       ) : null}
-      {editing ? <p className="text-sm text-stone-400 md:hidden">{t('staff.editDesktop')}</p> : null}
+      {editing ? <p className="text-sm text-stone-400 sm:hidden">{t('staff.editDesktop')}</p> : null}
       <div className="overflow-auto rounded-xl bg-stone-950">
         <svg
           width={width * zoom}
@@ -329,7 +338,54 @@ export function FloorBoard({ mode }: { mode: 'edit' | 'live' | 'pick' }) {
         </svg>
       </div>
       {editing && selected ? (
-        <div className="hidden flex-wrap items-center gap-2 md:flex">
+        <div className="hidden flex-wrap items-center gap-2 sm:flex">
+          {view
+            .filter((item) => item.key === selected && item.group === 'table')
+            .map((item) => (
+              <span key={item.key} className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-sm">
+                  {t('staff.tableLabel')}
+                  <input
+                    className="min-h-12 w-24 rounded-xl bg-stone-900 px-3"
+                    aria-label={t('staff.tableLabel')}
+                    value={item.label}
+                    onChange={(event) =>
+                      commit(view.map((row) => (row.key === item.key ? { ...row, label: event.target.value } : row)))
+                    }
+                  />
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  {t('staff.seats')}
+                  <input
+                    className="min-h-12 w-16 rounded-xl bg-stone-900 px-3"
+                    inputMode="numeric"
+                    aria-label={t('staff.seats')}
+                    value={item.seats}
+                    onChange={(event) =>
+                      commit(view.map((row) => (row.key === item.key ? { ...row, seats: Number(event.target.value) || 0 } : row)))
+                    }
+                  />
+                </label>
+                {item.id ? (
+                  <Button
+                    type="button"
+                    tone="quiet"
+                    onClick={() => {
+                      void staffApi(`/api/floor/qr.pdf?tableId=${item.id}`, { method: 'GET' }).catch(() => {
+                        window.open(`/api/floor/qr.pdf?tableId=${item.id}`, '_blank');
+                      });
+                      const token = tableList.data?.tables.find((table) => table.id === item.id)?.qrToken;
+                      if (token) {
+                        void navigator.clipboard.writeText(`${window.location.origin}/?table=${token}`);
+                        toast.success(t('staff.tableQr'));
+                      }
+                    }}
+                  >
+                    {t('staff.tableQr')}
+                  </Button>
+                ) : null}
+              </span>
+            ))}
           <Button
             type="button"
             tone="quiet"

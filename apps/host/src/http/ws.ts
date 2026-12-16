@@ -1,7 +1,7 @@
 import websocket from '@fastify/websocket';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
-import type { HostContext } from '../context.js';
+import { publicSettings, type HostContext } from '../context.js';
 import type { LiveClient } from '../services/hub.js';
 
 export async function registerWebsocket(app: FastifyInstance, ctx: HostContext): Promise<void> {
@@ -102,12 +102,7 @@ function sendSnapshot(ctx: HostContext, socket: WebSocket, userId: string | null
       rev: queue.rev,
       queue,
       playback: ctx.player.view(),
-      settingsPublic: {
-        partyMode: ctx.settings.get('party_mode'),
-        joinLocked: ctx.settings.get('join_locked'),
-        skipEnabled: ctx.settings.get('queue_skip_enabled') && ctx.settings.get('queue_skip_price_minor') > 0,
-        skipPriceMinor: ctx.settings.get('queue_skip_price_minor'),
-      },
+      settingsPublic: publicSettings(ctx),
       quota: userId ? ctx.queue.quota(userId) : null,
     }),
   );

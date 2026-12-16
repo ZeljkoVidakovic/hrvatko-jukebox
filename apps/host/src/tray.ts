@@ -41,6 +41,8 @@ export async function startTray(options: {
   dataDir: string;
   log: Logger;
   onQuit: () => void;
+  getPartyMode?: () => 'personal' | 'party' | 'bar';
+  setPartyMode?: (mode: 'personal' | 'party' | 'bar') => void;
 }): Promise<TrayController | null> {
   if (options.disabled || process.platform !== 'win32') return null;
   const Tray = await loadTray();
@@ -96,13 +98,33 @@ export async function startTray(options: {
     enabled: true,
     click: () => options.onQuit(),
   };
+  const currentMode = options.getPartyMode?.() ?? 'party';
+  const modeItems: TrayItem[] = (
+    [
+      ['personal', 'Mode: Personal'],
+      ['party', 'Mode: Party'],
+      ['bar', 'Mode: Bar'],
+    ] as const
+  ).map(([mode, title]) => ({
+    title,
+    tooltip: title,
+    checked: currentMode === mode,
+    enabled: true,
+    click: () => {
+      options.setPartyMode?.(mode);
+      for (const item of modeItems) {
+        item.checked = item.title === title;
+        tray.sendAction({ type: 'update-item', item });
+      }
+    },
+  }));
 
   const tray = new Tray({
     menu: {
       icon,
       title: 'Hrvatko Jukebox',
       tooltip: 'Hrvatko Jukebox',
-      items: [openAdmin, showQr, openData, startWithWindows, quit],
+      items: [openAdmin, showQr, openData, startWithWindows, ...modeItems, quit],
     },
     debug: false,
     copyDir: path.join(options.dataDir, 'traybin'),

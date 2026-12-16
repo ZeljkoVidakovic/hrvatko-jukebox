@@ -19,6 +19,7 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
   await page.getByPlaceholder('Venue or party name').fill('Kod Mire');
   await page.getByPlaceholder('Admin password').fill('correct-horse');
   await page.getByPlaceholder('Music folder (optional)').fill(music);
+  await page.getByRole('radio', { name: 'Bar' }).click();
   await page.getByRole('button', { name: 'Create admin' }).click();
   await expect(page.getByText('Open this address on a phone')).toBeVisible();
   await page.getByRole('button', { name: 'The phone can see it' }).click();
@@ -67,11 +68,10 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
 
   await page.getByRole('button', { name: 'Floor' }).click();
   await page.getByRole('button', { name: 'Round table' }).click();
+  await page.getByLabel('Table name').fill('Bar 1');
   await page.getByRole('button', { name: 'Save plan' }).click();
   await expect(page.getByText('Save plan').last()).toBeVisible();
   await shot(page, 'floor-plan.png');
-  await page.getByPlaceholder('Add table').fill('Bar 1');
-  await page.getByRole('button', { name: 'Add table' }).click();
   await expect(page.getByText('Bar 1')).toBeVisible();
   await shot(page, 'staff-floor.png');
 

@@ -235,14 +235,28 @@ export function createContext(options: BuildOptions = {}): HostContext {
   };
 }
 
+export function publicSettings(ctx: HostContext) {
+  return {
+    partyMode: ctx.settings.get('party_mode'),
+    joinLocked: ctx.settings.get('join_locked'),
+    skipEnabled: ctx.settings.get('queue_skip_enabled') && ctx.settings.get('queue_skip_price_minor') > 0,
+    skipPriceMinor: ctx.settings.get('queue_skip_price_minor'),
+    guestsCanQueue: ctx.settings.get('guests_can_queue'),
+    tokensEnabled: ctx.settings.get('token_price_minor') > 0,
+  };
+}
+
 export function helloFrom(ctx: HostContext) {
   const hash = ctx.settings.raw('admin_password_hash');
+  const settings = publicSettings(ctx);
   return {
     hostId: ctx.hostId,
     name: PRODUCT_NAME,
     version: ctx.version,
-    partyMode: ctx.settings.get('party_mode'),
-    joinLocked: ctx.settings.get('join_locked'),
+    partyMode: settings.partyMode,
+    joinLocked: settings.joinLocked,
     setupRequired: !hash,
+    guestsCanQueue: settings.guestsCanQueue,
+    tokensEnabled: settings.tokensEnabled,
   };
 }

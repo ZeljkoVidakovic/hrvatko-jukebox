@@ -25,6 +25,16 @@ function readPid(file: string): number | null {
  * One host process per data directory. A lock whose pid is no longer running
  * is removed so a crash does not block the next start.
  */
+export async function acquireInstanceLockWithRetry(dataDir: string, waitMs: number): Promise<InstanceLock> {
+  const deadline = Date.now() + waitMs;
+  let last = acquireInstanceLock(dataDir);
+  while (!last.ok && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    last = acquireInstanceLock(dataDir);
+  }
+  return last;
+}
+
 export function acquireInstanceLock(dataDir: string): InstanceLock {
   fs.mkdirSync(dataDir, { recursive: true });
   const file = path.join(dataDir, 'host.lock');

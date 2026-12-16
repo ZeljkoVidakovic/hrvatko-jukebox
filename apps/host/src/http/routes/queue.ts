@@ -20,7 +20,7 @@ export function registerQueueRoutes(app: FastifyInstance, ctx: HostContext): voi
       request.isAdmin ||
       (request.staffRole === 'waiter' && allows('waiter', 'queue.control', ctx.settings));
     if (!control && !ctx.settings.get('guests_can_queue')) {
-      throw new HttpError(403, 'FORBIDDEN', 'Guests cannot add songs');
+      throw new HttpError(403, 'GUESTS_CANNOT_ADD', 'Guests cannot add songs right now');
     }
     if (!control && request.userId) {
       const track = ctx.library.getTrack(body.trackId);

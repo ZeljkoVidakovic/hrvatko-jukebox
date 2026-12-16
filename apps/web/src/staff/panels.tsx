@@ -463,7 +463,6 @@ function FloorTables() {
     refetchInterval: 3000,
     queryFn: () => staffApi<{ tables: { id: number; label: string; status?: string; free?: boolean }[] }>('/api/tables'),
   });
-  const [label, setLabel] = useState('');
   const [planName, setPlanName] = useState('');
   return (
     <section className="flex flex-col gap-3">
@@ -477,19 +476,7 @@ function FloorTables() {
         <input className="min-h-12 flex-1 rounded-xl bg-stone-900 px-3" placeholder={t('staff.name')} value={planName} onChange={(event) => setPlanName(event.target.value)} />
         <Button type="submit">{t('staff.create')}</Button>
       </form>
-      <form
-        className="flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void staffApi('/api/tables', { method: 'POST', body: JSON.stringify({ label, seats: 4 }) }).then(() => {
-            setLabel('');
-            return live.refetch();
-          });
-        }}
-      >
-        <input className="min-h-12 flex-1 rounded-xl bg-stone-900 px-3" placeholder={t('staff.addTable')} value={label} onChange={(event) => setLabel(event.target.value)} />
-        <Button type="submit">{t('staff.addTable')}</Button>
-      </form>
+      <p className="text-sm text-stone-400">{t('staff.addOnPlan')}</p>
       {planId ? (
         <Button tone="quiet" type="button" onClick={() => void staffApi(`/api/floor/plans/${planId}/publish`, { method: 'POST' })}>
           {t('staff.publish')}

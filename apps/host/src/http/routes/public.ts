@@ -1,7 +1,7 @@
 import { joinBodySchema, nicknameBodySchema, setupBodySchema } from '@hrvatko-jukebox/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { HostContext } from '../../context.js';
+import { publicSettings, type HostContext } from '../../context.js';
 import { ensureOwner } from '../../services/staff.js';
 
 export function registerPublicRoutes(app: FastifyInstance, ctx: HostContext): void {
@@ -51,7 +51,7 @@ export function registerPublicRoutes(app: FastifyInstance, ctx: HostContext): vo
     return reply.code(201).send({
       ...joined,
       status,
-      settingsPublic: { partyMode: ctx.settings.get('party_mode'), joinLocked: ctx.settings.get('join_locked') },
+      settingsPublic: publicSettings(ctx),
     });
   });
 

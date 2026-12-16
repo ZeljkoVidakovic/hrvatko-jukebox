@@ -3,7 +3,9 @@ import { ensureOwner } from '../../services/staff.js';
 import { sha256 } from '../../util/hash.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { HostContext } from '../../context.js';
+import { publicSettings, type HostContext } from '../../context.js';
+import { currentParty } from '../../services/party.js';
+import { spawnRestartedHost } from '../../restart.js';
 import { SETTING_DEFAULTS, type SettingKey, type Settings } from '../../services/settings.js';
 import { HttpError } from '../errors.js';
 
@@ -136,14 +138,10 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
         ctx.db.prepare('UPDATE radio_sources SET config = ? WHERE id = ?').run(JSON.stringify(config), source.id);
       }
     }
+    if (body.applyLimitToEvent) ctx.events.applyQueueLimit();
     ctx.hub.broadcast({
       type: 'settings.updated',
-      settingsPublic: {
-        partyMode: ctx.settings.get('party_mode'),
-        joinLocked: ctx.settings.get('join_locked'),
-        skipEnabled: ctx.settings.get('queue_skip_enabled') && ctx.settings.get('queue_skip_price_minor') > 0,
-        skipPriceMinor: ctx.settings.get('queue_skip_price_minor'),
-      },
+      settingsPublic: publicSettings(ctx),
     });
     if (body.volume != null) await ctx.player.setVolume(body.volume);
     if (body.outputDeviceName) await ctx.output.select(body.outputDeviceName);
@@ -155,6 +153,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
 
   app.post('/api/admin/restart', { config: { auth: 'admin' } }, async () => {
     if (process.env.VITEST) return { ok: true, deferred: true };
+    ctx.log.info('Hrvatko Jukebox shutting down (reason: admin restart)');
+    spawnRestartedHost();
     setTimeout(() => process.exit(0), 300);
     return { ok: true, restarting: true };
   });
@@ -275,9 +275,12 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
 }
 
 function settingsView(ctx: HostContext) {
+  const party = currentParty(ctx.db);
   return {
     partyMode: ctx.settings.get('party_mode'),
     perUserLimit: ctx.settings.get('per_user_limit'),
+    effectivePerUserLimit: ctx.settings.event('per_user_limit'),
+    limitLockedByEvent: Boolean(party?.settings_snapshot),
     allowDuplicates: ctx.settings.get('allow_duplicates'),
     replayCooldownMin: ctx.settings.get('replay_cooldown_min'),
     queueMode: ctx.settings.get('queue_mode'),
