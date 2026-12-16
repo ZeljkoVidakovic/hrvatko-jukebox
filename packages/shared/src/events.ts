@@ -5,6 +5,8 @@ export type PlayerMode = 'queue' | 'radio';
 export type ItemStatus = 'queued' | 'playing' | 'played' | 'skipped' | 'removed';
 export type DeviceKind = 'bluetooth' | 'aux' | 'hdmi' | 'usb' | 'unknown';
 
+export type UiTheme = 'amber' | 'ocean' | 'forest' | 'light';
+
 export interface HelloResponse {
   hostId: string;
   name: string;
@@ -14,6 +16,15 @@ export interface HelloResponse {
   setupRequired: boolean;
   guestsCanQueue?: boolean;
   tokensEnabled?: boolean;
+  onHost?: boolean;
+  requireQrToJoin?: boolean;
+  trustThisPc?: boolean;
+  hasExistingData?: boolean;
+  theme?: UiTheme;
+  listenPort?: number;
+  pcUrl?: string;
+  mdnsUrl?: string;
+  adminUsername?: string;
 }
 
 export interface TrackSummary {

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { acquireInstanceLock } from '../src/instance-lock.js';
-import { choosePort, isAddrInUse } from '../src/listen.js';
+import { chooseJukeboxPort, choosePort, isAddrInUse } from '../src/listen.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -34,6 +34,20 @@ describe('windows packaging helpers', () => {
       }, 8800, 3),
     ).rejects.toThrow('permission');
     expect(isAddrInUse({ code: 'EADDRINUSE' })).toBe(true);
+    expect(isAddrInUse({ code: 'EACCES' })).toBe(true);
+
+    const afterDenied = await chooseJukeboxPort(
+      async (port) => {
+        if (port === 80) {
+          const error = new Error('denied') as NodeJS.ErrnoException;
+          error.code = 'EACCES';
+          throw error;
+        }
+      },
+      null,
+      async () => false,
+    );
+    expect(afterDenied).toBe(8787);
   });
 
   it('keeps a single instance lock and replaces a dead one', () => {

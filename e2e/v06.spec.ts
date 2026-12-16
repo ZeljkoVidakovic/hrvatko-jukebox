@@ -8,16 +8,21 @@ test('approval, banned name, TV ticker and a valid loadfile', async ({ page, req
   if (await page.getByPlaceholder('Venue or party name').isVisible().catch(() => false)) {
     await page.getByPlaceholder('Venue or party name').fill('Radio Bar');
     await page.getByPlaceholder('Admin password').fill('correct-horse');
+    await page.getByPlaceholder('Password again').fill('correct-horse');
     await page.getByPlaceholder('Music folder (optional)').fill(music);
     await page.getByRole('radio', { name: 'Bar' }).click();
     await page.getByRole('button', { name: 'Create admin' }).click();
-    await expect(page.getByText('Open this address on a phone')).toBeVisible();
-    await page.getByRole('button', { name: 'The phone can see it' }).click();
+    await expect(page.getByRole('button', { name: 'Music & Queue' })).toBeVisible({ timeout: 15_000 });
   } else if (await page.getByRole('button', { name: 'I already have an account' }).isVisible().catch(() => false)) {
     /* join form */
   } else if (await page.getByRole('button', { name: 'Log out' }).isVisible().catch(() => false)) {
     await page.getByRole('button', { name: 'Log out' }).click();
+  } else {
+    await expect(
+      page.getByRole('button', { name: 'Music & Queue' }).or(page.getByPlaceholder('Admin password')),
+    ).toBeVisible({ timeout: 15_000 });
   }
+  await page.goto('/?as=guest');
 
   await page.getByPlaceholder('Username').fill('jebi123');
   await page.getByPlaceholder('6-digit PIN').fill('135790');
@@ -33,10 +38,15 @@ test('approval, banned name, TV ticker and a valid loadfile', async ({ page, req
 
   const staff = await context.newPage();
   await staff.goto('/staff');
-  await staff.getByRole('button', { name: 'Owner' }).click();
-  await staff.getByPlaceholder('PIN or password').fill('correct-horse');
-  await staff.getByRole('button', { name: 'Sign in' }).click();
-  await staff.getByRole('button', { name: 'Approvals', exact: true }).click();
+  const ownerBtn = staff.getByRole('button', { name: 'Owner' });
+  const approvalsBtn = staff.getByRole('button', { name: 'Approvals', exact: true });
+  await Promise.race([ownerBtn.waitFor({ state: 'visible' }), approvalsBtn.waitFor({ state: 'visible' })]);
+  if (await ownerBtn.isVisible()) {
+    await ownerBtn.click();
+    await staff.getByPlaceholder('PIN or password').fill('correct-horse');
+    await staff.getByRole('button', { name: 'Sign in' }).click();
+  }
+  await approvalsBtn.click();
   await expect(staff.getByText('Marko')).toBeVisible();
   await staff.getByRole('listitem').filter({ hasText: 'Marko' }).getByRole('button', { name: 'Approve', exact: true }).click();
 
@@ -44,9 +54,12 @@ test('approval, banned name, TV ticker and a valid loadfile', async ({ page, req
   await page.getByRole('button', { name: 'Add', exact: true }).last().click();
   await expect(page.getByText('Added').first()).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole('button', { name: 'Admin', exact: true }).click();
-  await page.getByPlaceholder('Admin password').fill('correct-horse');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.goto('/host');
+  if (await page.getByPlaceholder('Admin password').isVisible().catch(() => false)) {
+    await page.getByPlaceholder('Admin username').fill('admin');
+    await page.getByPlaceholder('Admin password').fill('correct-horse');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+  }
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();

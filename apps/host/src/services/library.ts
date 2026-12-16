@@ -627,6 +627,66 @@ export class LibraryService {
     this.db.prepare('UPDATE tracks SET missing = 1 WHERE id = ?').run(trackId);
   }
 
+  uniqueDirs(rootId: number): string[] {
+    const rows = this.db
+      .prepare(`SELECT DISTINCT rel_dir FROM tracks WHERE root_id = ? AND missing = 0 ORDER BY rel_dir COLLATE NOCASE`)
+      .all(rootId) as { rel_dir: string }[];
+    return rows.map((row) => row.rel_dir);
+  }
+
+  moveTracks(trackIds: number[], destRootId: number, destDir: string): { moved: number } {
+    const destRoot = this.requireRoot(destRootId);
+    const destRel = sanitiseRelDir(destDir);
+    const destFolder = absUnderRoot(destRoot.path, destRel || '.');
+    fs.mkdirSync(destFolder, { recursive: true });
+    let moved = 0;
+    for (const id of trackIds) {
+      const track = this.getTrack(id);
+      if (!track || track.missing === 1) continue;
+      const srcRoot = this.requireRoot(track.root_id);
+      const from = absUnderRoot(srcRoot.path, track.rel_path);
+      const base = path.posix.basename(track.rel_path);
+      const relPath = destRel ? `${destRel}/${base}` : base;
+      const to = absUnderRoot(destRoot.path, relPath);
+      if (from !== to) {
+        if (fs.existsSync(to)) throw new HttpError(409, 'CONFLICT', 'A file with that name is already in the folder');
+        if (fs.existsSync(from)) fs.renameSync(from, to);
+      }
+      this.db.prepare('UPDATE tracks SET root_id = ?, rel_path = ?, rel_dir = ? WHERE id = ?').run(destRoot.id, relPath, destRel, id);
+      moved += 1;
+    }
+    return { moved };
+  }
+
+  mergeFolders(rootId: number, fromDir: string, toDir: string): { moved: number } {
+    const from = sanitiseRelDir(fromDir);
+    const to = sanitiseRelDir(toDir);
+    if (!from || !to) throw new HttpError(400, 'VALIDATION', 'Choose two folders');
+    if (from === to) return { moved: 0 };
+    const ids = this.tracksInDir(rootId, from).map((row) => row.id);
+    return this.moveTracks(ids, rootId, to);
+  }
+
+  deleteTracks(trackIds: number[]): { deleted: number } {
+    let deleted = 0;
+    for (const id of trackIds) {
+      const track = this.getTrack(id);
+      if (!track) continue;
+      const root = this.requireRoot(track.root_id);
+      const file = absUnderRoot(root.path, track.rel_path);
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+      this.deleteTrack(id);
+      deleted += 1;
+    }
+    return { deleted };
+  }
+
+  private requireRoot(id: number): LibraryRoot {
+    const root = this.listRoots().find((item) => item.id === id);
+    if (!root) throw new HttpError(404, 'NOT_FOUND', 'Library folder not found');
+    return root;
+  }
+
   listUploadFolders(
     rootDir: string,
   ): { id: number; folderName: string; nickname: string; files: number; bytes: number; path: string }[] {
@@ -686,6 +746,29 @@ export function decodeAlbumKey(id: string): { artist: string; album: string } | 
 function rootKey(folder: string): string {
   const resolved = path.resolve(folder);
   return process.platform === 'win32' ? resolved.toLocaleLowerCase('en-US') : resolved;
+}
+
+function sanitiseRelDir(dir: string): string {
+  return dir
+    .replaceAll('\\', '/')
+    .split('/')
+    .filter((part) => part && part !== '.' && part !== '..')
+    .join('/');
+}
+
+function absUnderRoot(rootPath: string, relPath: string): string {
+  const parts = relPath.replaceAll('\\', '/').split('/').filter((part) => part && part !== '.');
+  if (parts.some((part) => part === '..')) {
+    throw new HttpError(403, 'FORBIDDEN', 'That path is outside the library');
+  }
+  const resolved = path.resolve(rootPath, ...parts);
+  const root = path.resolve(rootPath);
+  const fileKey = rootKey(resolved);
+  const rootKeyValue = rootKey(root);
+  if (fileKey !== rootKeyValue && !fileKey.startsWith(`${rootKeyValue}${path.sep}`)) {
+    throw new HttpError(403, 'FORBIDDEN', 'That path is outside the library');
+  }
+  return resolved;
 }
 
 export function presentTrack(row: TrackRow) {

@@ -1,4 +1,4 @@
-import { searchQuerySchema, rootBodySchema } from '@hrvatko-jukebox/shared';
+import { libraryDeleteSchema, libraryMergeSchema, libraryMoveSchema, searchQuerySchema, rootBodySchema } from '@hrvatko-jukebox/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { HostContext } from '../../context.js';
@@ -144,6 +144,22 @@ export function registerLibraryRoutes(app: FastifyInstance, ctx: HostContext): v
   app.post('/api/admin/library/import/:id/cancel', { config: { auth: 'admin' } }, async (request) => {
     const params = z.object({ id: z.string().uuid() }).parse(request.params);
     return ctx.importer.cancel(params.id);
+  });
+
+  app.post('/api/admin/library/tracks/move', { config: { auth: 'admin' } }, async (request) => {
+    const body = libraryMoveSchema.parse(request.body);
+    return ctx.library.moveTracks(body.trackIds, body.destRootId, body.destDir);
+  });
+
+  app.post('/api/admin/library/folders/merge', { config: { auth: 'admin' } }, async (request) => {
+    const body = libraryMergeSchema.parse(request.body);
+    return ctx.library.mergeFolders(body.rootId, body.fromDir, body.toDir);
+  });
+
+  app.post('/api/admin/library/tracks/delete', { config: { auth: 'admin' } }, async (request) => {
+    const body = libraryDeleteSchema.parse(request.body);
+    for (const id of body.trackIds) ctx.queue.removeIfQueued(id);
+    return ctx.library.deleteTracks(body.trackIds);
   });
 
   app.get('/api/admin/fs/browse', { config: { auth: 'public' } }, async (request) => {

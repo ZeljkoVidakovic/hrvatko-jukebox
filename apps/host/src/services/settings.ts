@@ -81,6 +81,9 @@ export interface Settings {
   explicit_filter: boolean;
   guests_can_queue: boolean;
   guests_can_skip: boolean;
+  trust_this_pc: boolean;
+  require_qr_to_join: boolean;
+  ui_theme: 'amber' | 'ocean' | 'forest' | 'light';
 }
 
 export const SETTING_DEFAULTS: Settings = {
@@ -163,6 +166,9 @@ export const SETTING_DEFAULTS: Settings = {
   explicit_filter: false,
   guests_can_queue: true,
   guests_can_skip: true,
+  trust_this_pc: true,
+  require_qr_to_join: false,
+  ui_theme: 'amber',
 };
 
 export type SettingKey = keyof Settings;

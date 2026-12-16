@@ -8,6 +8,7 @@ import './index.css';
 
 const StaffApp = lazy(() => import('./staff/StaffApp').then((mod) => ({ default: mod.StaffApp })));
 const TvApp = lazy(() => import('./tv/TvApp').then((mod) => ({ default: mod.TvApp })));
+const HostApp = lazy(() => import('./host/HostApp').then((mod) => ({ default: mod.HostApp })));
 
 const queryClient = new QueryClient();
 const root = document.getElementById('root');
@@ -21,7 +22,15 @@ if (path === '/j') {
     })
     .catch(() => undefined);
 }
-const screen = path.startsWith('/tv') ? <TvApp /> : path.startsWith('/staff') ? <StaffApp /> : <App />;
+const screen = path.startsWith('/tv') ? (
+  <TvApp />
+) : path.startsWith('/staff') ? (
+  <StaffApp />
+) : path.startsWith('/host') || path.startsWith('/local-admins') ? (
+  <HostApp />
+) : (
+  <App />
+);
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

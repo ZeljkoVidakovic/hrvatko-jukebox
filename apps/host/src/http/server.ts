@@ -12,7 +12,7 @@ import { certificateHosts, ensureCertificate } from '../https-cert.js';
 import { acquireInstanceLock, acquireInstanceLockWithRetry } from '../instance-lock.js';
 import { resolvePaths } from '../paths.js';
 import { chooseJukeboxPort, choosePort } from '../listen.js';
-import { startTray, type TrayController } from '../tray.js';
+import { openTrayUrl, startTray, type TrayController } from '../tray.js';
 import { errorBody } from './errors.js';
 import { registerAuth, type RouteRecord } from './hooks/auth.js';
 import { registerAdminRoutes } from './routes/admin.js';
@@ -104,7 +104,9 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
     return reply.code(mapped.status).send(mapped.body);
   });
 
-  app.get('/api/hello', { config: { auth: 'public' } }, async () => helloResponseSchema.parse(helloFrom(ctx)));
+  app.get('/api/hello', { config: { auth: 'public' } }, async (request) =>
+    helloResponseSchema.parse(helloFrom(ctx, request)),
+  );
   app.get('/api/health', { config: { auth: 'public' } }, async (_request, reply) => {
     reply.header('access-control-allow-origin', '*');
     return ctx.ready.view();
@@ -243,7 +245,9 @@ export async function start(): Promise<void> {
     net.setPort(port);
     const scheme = settings.get('https_enabled') ? 'https' : 'http';
     log.info(`Hrvatko Jukebox listening on ${scheme}://${config.host}:${port}`);
-    if (!explicit && port !== 80) log.info('Port 80 was busy; using the fallback port. Open http://hrvatkojukebox:' + port);
+    if (!explicit && port !== 80) {
+      log.info(`Port 80 was busy or not allowed; using ${port}. Open http://localhost:${port} or http://hrvatkojukebox:${port}`);
+    }
     void app.ctx.mdns.start(port).catch((error) => log.warn('mDNS failed', error));
     try {
       fs.writeFileSync(urlFile, `${scheme}://localhost:${port}\n`);
@@ -254,12 +258,20 @@ export async function start(): Promise<void> {
       log.warn('weekly radio refetch failed', error);
     });
     try {
+      const loopbackOrigin = `${scheme}://localhost${port === 80 ? '' : `:${port}`}`;
+      const publicOrigin = port === 80 ? `${scheme}://hrvatkojukebox` : `${scheme}://hrvatkojukebox:${port}`;
       tray = await startTray({
         disabled: config.disableTray,
-        origin: port === 80 ? `${scheme}://hrvatkojukebox` : `${scheme}://hrvatkojukebox:${port}`,
+        origin: publicOrigin,
+        loopbackOrigin,
+        tooltip: `Hrvatko Jukebox · ${loopbackOrigin}`,
         dataDir: paths.dataDir,
         log,
         starting: !app.ctx.ready.ready,
+        openAdmin: () => {
+          const minted = app.ctx.auth.mintLocalOpen(loopbackOrigin);
+          openTrayUrl(minted.url);
+        },
         onPlayPause: () => {
           if (app.ctx.player.view().state === 'playing') void app.ctx.player.pause();
           else void app.ctx.player.resume();
@@ -287,10 +299,16 @@ export async function start(): Promise<void> {
               skipPriceMinor: settings.get('queue_skip_price_minor'),
               guestsCanQueue: settings.get('guests_can_queue'),
               tokensEnabled: settings.get('token_price_minor') > 0,
+              theme: settings.get('ui_theme'),
             },
           });
         },
       });
+      const send = app.ctx.hub.broadcast.bind(app.ctx.hub);
+      app.ctx.hub.broadcast = (message, audience) => {
+        send(message, audience);
+        if (message.type === 'settings.updated') tray?.syncMode(settings.get('party_mode'));
+      };
       if (tray && app.ctx.ready.ready) tray.setReady();
       const readyWatch = setInterval(() => {
         if (!app.ctx.ready.ready) return;

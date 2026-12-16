@@ -30,6 +30,7 @@ interface TrayConstructor {
 export interface TrayController {
   stop(): void;
   setReady(): void;
+  syncMode(mode: 'personal' | 'party' | 'bar'): void;
 }
 
 /**
@@ -39,13 +40,16 @@ export interface TrayController {
 export async function startTray(options: {
   disabled: boolean;
   origin: string;
+  loopbackOrigin: string;
   dataDir: string;
   log: Logger;
   starting?: boolean;
+  tooltip?: string;
   onPlayPause?: () => void;
   onNext?: () => void;
   onPrevious?: () => void;
   onQuit: () => void;
+  openAdmin?: () => void;
   getPartyMode?: () => 'personal' | 'party' | 'bar';
   setPartyMode?: (mode: 'personal' | 'party' | 'bar') => void;
 }): Promise<TrayController | null> {
@@ -60,18 +64,28 @@ export async function startTray(options: {
   if (!copyBundledIcon(icon)) writeIcon(icon);
   const startup = startupShortcut();
   const openAdmin: TrayItem = {
-    title: 'Open Hrvatko Jukebox (admin)',
-    tooltip: 'Open the jukebox',
+    title: 'Open Admin',
+    tooltip: 'Sign in on this PC',
     checked: false,
     enabled: true,
-    click: () => openUrl(options.origin.startsWith('http') ? options.origin : `http://hrvatkojukebox/`),
+    click: () => {
+      if (options.openAdmin) options.openAdmin();
+      else openUrl(`${options.loopbackOrigin}/host`);
+    },
   };
-  const showQr: TrayItem = {
-    title: 'Show QR code',
-    tooltip: 'Open the host screen',
+  const inviteGuests: TrayItem = {
+    title: 'Invite guests (show QR)',
+    tooltip: 'Show the join QR',
     checked: false,
     enabled: true,
-    click: () => openUrl(`${options.origin}/host`),
+    click: () => openUrl(`${options.loopbackOrigin}/host?invite=1`),
+  };
+  const adminAccounts: TrayItem = {
+    title: 'Admin accounts…',
+    tooltip: 'Reset or add admin accounts on this PC',
+    checked: false,
+    enabled: true,
+    click: () => openUrl(`${options.loopbackOrigin}/local-admins`),
   };
   const openData: TrayItem = {
     title: 'Open data folder',
@@ -124,9 +138,10 @@ export async function startTray(options: {
     enabled: true,
     click: () => options.onQuit(),
   };
+  const readyTip = options.tooltip || 'Hrvatko Jukebox';
   const status: TrayItem = {
     title: options.starting === false ? 'Ready' : 'Starting…',
-    tooltip: options.starting === false ? 'Hrvatko Jukebox' : 'Starting…',
+    tooltip: options.starting === false ? readyTip : 'Starting…',
     checked: false,
     enabled: false,
   };
@@ -156,7 +171,19 @@ export async function startTray(options: {
       icon,
       title: 'Hrvatko Jukebox',
       tooltip: options.starting === false ? 'Hrvatko Jukebox' : 'Starting…',
-      items: [status, openAdmin, showQr, playPause, nextTrack, previousTrack, openData, startWithWindows, ...modeItems, quit],
+      items: [
+        status,
+        openAdmin,
+        inviteGuests,
+        playPause,
+        nextTrack,
+        previousTrack,
+        adminAccounts,
+        ...modeItems,
+        startWithWindows,
+        openData,
+        quit,
+      ],
     },
     debug: false,
     copyDir: path.join(options.dataDir, 'traybin'),
@@ -186,11 +213,22 @@ export async function startTray(options: {
     },
     setReady() {
       status.title = 'Ready';
-      status.tooltip = 'Hrvatko Jukebox';
+      status.tooltip = readyTip;
       try {
         tray.sendAction({ type: 'update-item', item: status });
       } catch {
         /* helper already gone */
+      }
+    },
+    syncMode(mode) {
+      for (const item of modeItems) {
+        const expected = item.title === 'Mode: Personal' ? 'personal' : item.title === 'Mode: Bar' ? 'bar' : 'party';
+        item.checked = expected === mode;
+        try {
+          tray.sendAction({ type: 'update-item', item });
+        } catch {
+          /* helper already gone */
+        }
       }
     },
   };
@@ -210,6 +248,10 @@ async function loadTray(): Promise<TrayConstructor | null> {
   } catch {
     return null;
   }
+}
+
+export function openTrayUrl(url: string): void {
+  openUrl(url);
 }
 
 function openUrl(url: string): void {

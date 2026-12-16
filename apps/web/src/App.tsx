@@ -13,8 +13,10 @@ import { NowPlaying } from './components/NowPlaying';
 import { Announcements, HelpPanel, MenuOrder, SponsorBar, TablePanel, TokenShop } from './guest/GuestPanels';
 import { RadioPanel } from './radio/RadioPanel';
 import { VirtualList } from './components/VirtualList';
+import { applyTheme } from './brand';
 import { LanguageToggle, useI18n } from './i18n';
 import { useJukebox } from './state/store';
+import { BrandHeader, GuestAuth, storeAdminSession, WelcomeGate } from './welcome';
 
 type Tab = 'library' | 'folders' | 'upload' | 'menu' | 'table' | 'tokens' | 'help' | 'radio' | 'admin';
 
@@ -37,6 +39,7 @@ export function App() {
     api<HelloResponse>('/api/hello')
       .then((data) => {
         setHello(data);
+        applyTheme(data.theme);
         useJukebox.setState({
           partyMode: data.partyMode,
           guestsCanQueue: data.guestsCanQueue ?? true,
@@ -65,17 +68,32 @@ export function App() {
     return <p className="p-6 text-amber-100">{error ?? t('connecting')}</p>;
   }
   if (hello.setupRequired) {
-    return <Setup onDone={() => setHello({ ...hello, setupRequired: false })} />;
+    return <Setup hello={hello} />;
   }
   if (!joined) {
-    return <Join onDone={() => setJoined(true)} />;
+    const params = new URLSearchParams(location.search);
+    if (params.has('t') || params.get('as') === 'guest') {
+      return <GuestAuth hello={hello} onDone={() => setJoined(true)} />;
+    }
+    return (
+      <WelcomeGate
+        hello={hello}
+        onGuest={() => {
+          sessionStorage.setItem('hj.guestChosen', '1');
+          setJoined(false);
+          const url = new URL(location.href);
+          url.searchParams.set('as', 'guest');
+          history.replaceState(null, '', url);
+          setHello({ ...hello });
+        }}
+      />
+    );
   }
 
   const tabs: Tab[] = ['library'];
   if (partyMode === 'bar') tabs.push('menu', 'table');
   if (partyMode === 'bar' || tokensEnabled) tabs.push('tokens');
   tabs.push('folders', 'upload', 'help');
-  if (isAdmin || adminToken()) tabs.push('radio', 'admin');
 
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col overflow-x-hidden px-4 py-6 pb-28">
@@ -154,14 +172,13 @@ export function App() {
           }
         />
       ) : null}
-      <AdminLogin />
       <SponsorBar />
       <NowPlaying />
     </div>
   );
 }
 
-function LibrarySearch() {
+export function LibrarySearch() {
   const { t } = useI18n();
   const [q, setQ] = useState('');
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -410,7 +427,7 @@ function Folders() {
   );
 }
 
-function PartySettings() {
+export function PartySettings() {
   const { t } = useI18n();
   const [limit, setLimit] = useState('1');
   const [mode, setMode] = useState<PartyMode>('party');
@@ -418,6 +435,9 @@ function PartySettings() {
   const [https, setHttps] = useState(false);
   const [autoplay, setAutoplay] = useState<'off' | 'shuffle_library' | 'radio'>('off');
   const [guestsCanAdd, setGuestsCanAdd] = useState(true);
+  const [trustPc, setTrustPc] = useState(true);
+  const [needQr, setNeedQr] = useState(false);
+  const [theme, setTheme] = useState('amber');
   const [limitLocked, setLimitLocked] = useState(false);
   const [applyNow, setApplyNow] = useState(false);
   const [note, setNote] = useState('');
@@ -429,6 +449,9 @@ function PartySettings() {
       httpsEnabled: boolean;
       autoplayWhenEmpty: string;
       guestsCanQueue: boolean;
+      trustThisPc?: boolean;
+      requireQrToJoin?: boolean;
+      theme?: string;
       limitLockedByEvent: boolean;
     }>('/api/admin/settings').then((settings) => {
       setMode(settings.partyMode);
@@ -441,6 +464,9 @@ function PartySettings() {
           : 'off',
       );
       setGuestsCanAdd(settings.guestsCanQueue);
+      setTrustPc(settings.trustThisPc !== false);
+      setNeedQr(Boolean(settings.requireQrToJoin));
+      setTheme(settings.theme || 'amber');
       setLimitLocked(settings.limitLockedByEvent);
     }).catch(() => undefined);
   }, []);
@@ -466,6 +492,52 @@ function PartySettings() {
           });
         }} />
         {t('guestsCanAdd')}
+      </label>
+      <label className="flex min-h-12 items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={trustPc}
+          onChange={(event) => {
+            setTrustPc(event.target.checked);
+            void api('/api/admin/settings', {
+              method: 'PATCH',
+              body: JSON.stringify({ trustThisPc: event.target.checked }),
+            });
+          }}
+        />
+        {t('trustThisPc')}
+      </label>
+      <label className="flex min-h-12 items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={needQr}
+          onChange={(event) => {
+            setNeedQr(event.target.checked);
+            void api('/api/admin/settings', {
+              method: 'PATCH',
+              body: JSON.stringify({ requireQrToJoin: event.target.checked }),
+            });
+          }}
+        />
+        {t('requireQr')}
+      </label>
+      <label className="flex min-h-12 items-center gap-2 text-sm">
+        {t('themeLabel')}
+        <select
+          className="min-h-12 flex-1 rounded-xl bg-stone-900 px-2"
+          value={theme}
+          onChange={(event) => {
+            const next = event.target.value;
+            setTheme(next);
+            applyTheme(next);
+            void api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify({ theme: next }) });
+          }}
+        >
+          <option value="amber">{t('themeAmber')}</option>
+          <option value="ocean">{t('themeOcean')}</option>
+          <option value="forest">{t('themeForest')}</option>
+          <option value="light">{t('themeLight')}</option>
+        </select>
       </label>
       <div className="flex flex-wrap gap-2">
         <input className="w-24 rounded-lg bg-stone-900 px-2 py-2" value={limit} onChange={(event) => setLimit(event.target.value)} />
@@ -538,7 +610,7 @@ async function speakHere(setNote: (note: string) => void): Promise<void> {
   }
 }
 
-function OutputPanel() {
+export function OutputPanel() {
   const [devices, setDevices] = useState<{ name: string; description: string; handsFree: boolean }[]>([]);
   const [current, setCurrent] = useState('');
   const [note, setNote] = useState('');
@@ -609,7 +681,7 @@ function OutputPanel() {
   );
 }
 
-function AdminLibrary() {
+export function AdminLibrary() {
   const { t } = useI18n();
   const [roots, setRoots] = useState<LibraryRoot[]>([]);
   const [folder, setFolder] = useState('');
@@ -617,10 +689,17 @@ function AdminLibrary() {
   const [error, setError] = useState<string | null>(null);
   const [importUrl, setImportUrl] = useState('');
   const [importFolder, setImportFolder] = useState('');
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [destDir, setDestDir] = useState('');
+  const [fromDir, setFromDir] = useState('');
+  const [toDir, setToDir] = useState('');
 
   async function refresh() {
     const data = await api<{ roots: LibraryRoot[] }>('/api/admin/library/roots');
     setRoots(data.roots);
+    const listed = await api<{ tracks: Track[] }>('/api/library/tracks?limit=200');
+    setTracks(listed.tracks);
   }
 
   useEffect(() => {
@@ -751,6 +830,153 @@ function AdminLibrary() {
           </li>
         ))}
       </ul>
+      <LibraryFiles
+        tracks={tracks}
+        selected={selected}
+        destDir={destDir}
+        fromDir={fromDir}
+        toDir={toDir}
+        roots={roots}
+        onToggle={(id) => setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))}
+        onDest={setDestDir}
+        onFrom={setFromDir}
+        onTo={setToDir}
+        onDone={() => void refresh().then(() => setSelected([]))}
+        onError={setError}
+      />
+    </section>
+  );
+}
+
+function LibraryFiles({
+  tracks,
+  selected,
+  destDir,
+  fromDir,
+  toDir,
+  roots,
+  onToggle,
+  onDest,
+  onFrom,
+  onTo,
+  onDone,
+  onError,
+}: {
+  tracks: Track[];
+  selected: number[];
+  destDir: string;
+  fromDir: string;
+  toDir: string;
+  roots: LibraryRoot[];
+  onToggle: (id: number) => void;
+  onDest: (dir: string) => void;
+  onFrom: (dir: string) => void;
+  onTo: (dir: string) => void;
+  onDone: () => void;
+  onError: (message: string) => void;
+}) {
+  const { t } = useI18n();
+  const dirs = [...new Set(tracks.map((track) => track.relDir).filter(Boolean))];
+  const rootId = roots[0]?.id;
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-amber-200/15 p-3">
+      <h3 className="text-sm font-medium">{t('library')}</h3>
+      <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
+        {tracks.map((track) => (
+          <li key={track.id}>
+            <label className="flex min-h-12 items-center gap-2 text-sm">
+              <input type="checkbox" checked={selected.includes(track.id)} onChange={() => onToggle(track.id)} />
+              <span className="min-w-0 truncate">
+                {track.title}
+                {track.relDir ? ` · ${track.relDir}` : ''}
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <label className="flex min-h-12 items-center gap-2 text-sm">
+        {t('destFolder')}
+        <select className="min-h-12 flex-1 rounded-xl bg-stone-900 px-2" value={destDir} onChange={(event) => onDest(event.target.value)}>
+          <option value="">{t('root')}</option>
+          {dirs.map((dir) => (
+            <option key={dir} value={dir}>
+              {dir}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        className="min-h-12 rounded-xl bg-stone-800"
+        disabled={selected.length === 0 || rootId == null}
+        onClick={() => {
+          if (rootId == null) return;
+          void api('/api/admin/library/tracks/move', {
+            method: 'POST',
+            body: JSON.stringify({ trackIds: selected, destRootId: rootId, destDir }),
+          })
+            .then(onDone)
+            .catch((err: unknown) => onError(err instanceof Error ? err.message : t('couldNotSave')));
+        }}
+      >
+        {t('moveSongs')}
+      </button>
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <label className="flex min-h-12 min-w-0 flex-1 items-center gap-2 text-sm">
+          {t('fromFolder')}
+          <select className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-2" value={fromDir} onChange={(event) => onFrom(event.target.value)}>
+            <option value="">{t('selectFolder')}</option>
+            {dirs.map((dir) => (
+              <option key={`from-${dir}`} value={dir}>
+                {dir}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex min-h-12 min-w-0 flex-1 items-center gap-2 text-sm">
+          {t('toFolder')}
+          <select className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-2" value={toDir} onChange={(event) => onTo(event.target.value)}>
+            <option value="">{t('selectFolder')}</option>
+            {dirs.map((dir) => (
+              <option key={`to-${dir}`} value={dir}>
+                {dir}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="min-h-12 rounded-xl bg-stone-800 px-4"
+          disabled={!fromDir || !toDir || rootId == null}
+          onClick={() => {
+            if (rootId == null) return;
+            void api('/api/admin/library/folders/merge', {
+              method: 'POST',
+              body: JSON.stringify({ rootId, fromDir, toDir }),
+            })
+              .then(onDone)
+              .catch((err: unknown) => onError(err instanceof Error ? err.message : t('couldNotSave')));
+          }}
+        >
+          {t('mergeFolders')}
+        </button>
+      </div>
+      <button
+        type="button"
+        className="min-h-12 rounded-xl bg-red-900/80"
+        disabled={selected.length === 0}
+        onClick={() => {
+          if (!window.confirm(t('confirmDelete'))) return;
+          void api('/api/admin/library/tracks/delete', {
+            method: 'POST',
+            body: JSON.stringify({ trackIds: selected }),
+          })
+            .then(onDone)
+            .catch((err: unknown) => onError(err instanceof Error ? err.message : t('couldNotSave')));
+        }}
+      >
+        {t('deleteSongs')}
+      </button>
     </section>
   );
 }
@@ -839,25 +1065,38 @@ function Welcome({ onReady }: { onReady: () => void }) {
   );
 }
 
-function Setup({ onDone }: { onDone: () => void }) {
+function Setup({ hello }: { hello: HelloResponse }) {
   const { t } = useI18n();
+  const [username, setUsername] = useState(hello.adminUsername || 'admin');
   const [password, setPassword] = useState('');
+  const [passwordAgain, setPasswordAgain] = useState('');
   const [venue, setVenue] = useState('');
   const [musicPath, setMusicPath] = useState('');
   const [partyMode, setPartyMode] = useState<PartyMode>('party');
   const [error, setError] = useState<string | null>(null);
-  const [wifi, setWifi] = useState<{ url: string; qrSvg: string } | null>(null);
+  const [fresh, setFresh] = useState<'ask' | 'keep' | 'wipe'>(hello.hasExistingData ? 'ask' : 'keep');
 
-  if (wifi) {
+  if (fresh === 'ask') {
     return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
-        <h1 className="text-3xl font-semibold text-amber-100">{t('setupTitle')}</h1>
-        <p>{t('setupWifi')}</p>
-        <p className="break-all rounded-xl bg-stone-900 px-3 py-3">{wifi.url}</p>
-        <div className="w-48 bg-white p-2" dangerouslySetInnerHTML={{ __html: wifi.qrSvg }} />
-        <button type="button" className="min-h-12 rounded-xl bg-amber-500 px-4 font-medium text-stone-950" onClick={onDone}>
-          {t('setupContinue')}
+      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-5 px-4">
+        <LanguageToggle />
+        <BrandHeader title={t('setupTitle')} />
+        <p className="text-sm text-amber-100/80">{t('startFreshHelp')}</p>
+        <button type="button" className="min-h-14 rounded-2xl bg-amber-500 px-4 text-lg font-semibold text-stone-950" onClick={() => setFresh('keep')}>
+          {t('keepExisting')}
         </button>
+        <button
+          type="button"
+          className="min-h-14 rounded-2xl bg-stone-800 px-4 text-lg font-semibold text-amber-100"
+          onClick={() => {
+            void api('/api/setup/wipe', { method: 'POST' })
+              .then(() => setFresh('wipe'))
+              .catch((err: unknown) => setError(err instanceof Error ? err.message : t('setupFailed')));
+          }}
+        >
+          {t('startFresh')}
+        </button>
+        {error ? <p className="text-sm text-red-200">{error}</p> : null}
       </main>
     );
   }
@@ -865,20 +1104,32 @@ function Setup({ onDone }: { onDone: () => void }) {
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
       <LanguageToggle />
-      <h1 className="text-3xl font-semibold text-amber-100">{t('setupTitle')}</h1>
+      <BrandHeader title={t('setupTitle')} />
       <p className="text-sm text-amber-100/70">{t('setupHint')}</p>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          void api<{ joinToken: string }>('/api/setup', {
+          if (password !== passwordAgain) {
+            setError(t('adminPasswordAgain'));
+            return;
+          }
+          void api<{ joinToken: string; adminToken?: string }>('/api/setup', {
             method: 'POST',
-            body: JSON.stringify({ password, musicPath: musicPath || undefined, partyMode, venueName: venue || undefined }),
+            body: JSON.stringify({
+              username,
+              password,
+              passwordAgain,
+              startFresh: fresh === 'wipe',
+              musicPath: musicPath || undefined,
+              partyMode,
+              venueName: venue || undefined,
+            }),
           })
-            .then(async (result) => {
+            .then((result) => {
               sessionStorage.setItem('hj.joinToken', result.joinToken);
-              const tv = await api<{ joinUrl: string; qrSvg: string }>('/api/tv');
-              setWifi({ url: tv.joinUrl, qrSvg: tv.qrSvg });
+              if (result.adminToken) storeAdminSession(result.adminToken);
+              location.assign('/host?invite=1');
             })
             .catch((err: unknown) => setError(err instanceof Error ? err.message : t('setupFailed')));
         }}
@@ -891,6 +1142,14 @@ function Setup({ onDone }: { onDone: () => void }) {
           onChange={(event) => setVenue(event.target.value)}
         />
         <input
+          required
+          autoComplete="username"
+          placeholder={t('adminUsername')}
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+        />
+        <input
           type="password"
           required
           minLength={8}
@@ -899,6 +1158,16 @@ function Setup({ onDone }: { onDone: () => void }) {
           className="min-h-12 rounded-xl bg-stone-900 px-3"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
+        />
+        <input
+          type="password"
+          required
+          minLength={8}
+          autoComplete="new-password"
+          placeholder={t('adminPasswordAgain')}
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
+          value={passwordAgain}
+          onChange={(event) => setPasswordAgain(event.target.value)}
         />
         <label className="flex flex-col gap-2 text-sm">
           {t('jukebox.partyMode')}
@@ -919,195 +1188,5 @@ function Setup({ onDone }: { onDone: () => void }) {
         </button>
       </form>
     </main>
-  );
-}
-
-function Join({ onDone }: { onDone: () => void }) {
-  const { t } = useI18n();
-  const params = new URLSearchParams(location.search);
-  const [mode, setMode] = useState<'signup' | 'login'>('signup');
-  const [joinToken, setJoinToken] = useState(params.get('t') || sessionStorage.getItem('hj.joinToken') || '');
-  const [username, setUsername] = useState('');
-  const [pin, setPin] = useState('');
-  const [pinAgain, setPinAgain] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const onHost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-
-  useEffect(() => {
-    if (joinToken || !onHost) return;
-    void api<{ joinUrl: string }>('/api/join-link')
-      .then((data) => {
-        const parsed = parseJoinUrl(data.joinUrl);
-        if (parsed?.joinToken) setJoinToken(parsed.joinToken);
-      })
-      .catch(() => undefined);
-  }, [joinToken, onHost]);
-
-  useEffect(() => {
-    if (!pending) return;
-    const timer = window.setInterval(() => {
-      void api<{ status: string }>('/api/join-status')
-        .then((data) => {
-          if (data.status === 'approved') onDone();
-        })
-        .catch(() => undefined);
-    }, 800);
-    return () => window.clearInterval(timer);
-  }, [pending, onDone]);
-
-  if (pending) {
-    return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
-        <h1 className="text-3xl font-semibold text-amber-100">{t('jukebox.pendingTitle')}</h1>
-        <p>{t('jukebox.pendingBody')}</p>
-        <p className="text-sm text-amber-100/70">{t('errors.notApproved')}</p>
-      </main>
-    );
-  }
-
-  return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
-      <LanguageToggle />
-      <h1 className="text-3xl font-semibold text-amber-100">{mode === 'signup' ? t('jukebox.signUp') : t('jukebox.logIn')}</h1>
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setError(null);
-          if (mode === 'signup' && pin !== pinAgain) {
-            setError(t('jukebox.pinAgain'));
-            return;
-          }
-          const path = mode === 'signup' ? '/api/account/signup' : '/api/account/login';
-          const body = mode === 'signup' ? { joinToken, username, pin } : { username, pin };
-          void api<{ userToken: string; user: { nickname: string }; status?: string }>(path, {
-            method: 'POST',
-            body: JSON.stringify(body),
-          })
-            .then((result) => {
-              localStorage.setItem('hj.userToken', result.userToken);
-              localStorage.setItem('hj.nickname', result.user.nickname);
-              if (result.status === 'pending') {
-                setPending(true);
-                return;
-              }
-              onDone();
-            })
-            .catch((err: unknown) => {
-              const text = err instanceof Error ? err.message : t('couldNotJoin');
-              setError(/isn't allowed|nije dopušteno/i.test(text) ? t('errors.nameBanned') : text);
-            });
-        }}
-      >
-        {mode === 'signup' ? (
-          onHost || joinToken ? (
-            <input
-              required
-              placeholder={t('joinCode')}
-              className="min-h-12 rounded-xl bg-stone-900 px-3"
-              value={joinToken}
-              onChange={(event) => setJoinToken(event.target.value)}
-            />
-          ) : (
-            <p className="rounded-xl bg-amber-950/60 px-3 py-3 text-sm text-amber-100">{t('scanQrHint')}</p>
-          )
-        ) : null}
-        <input
-          required
-          minLength={2}
-          maxLength={24}
-          autoComplete="username"
-          placeholder={t('jukebox.username')}
-          className="min-h-12 rounded-xl bg-stone-900 px-3"
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-        />
-        <input
-          required
-          inputMode="numeric"
-          pattern="\d{6}"
-          maxLength={6}
-          autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-          placeholder={t('jukebox.pin')}
-          className="min-h-12 rounded-xl bg-stone-900 px-3"
-          value={pin}
-          onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
-        />
-        {mode === 'signup' ? (
-          <input
-            required
-            inputMode="numeric"
-            pattern="\d{6}"
-            maxLength={6}
-            autoComplete="new-password"
-            placeholder={t('jukebox.pinAgain')}
-            className="min-h-12 rounded-xl bg-stone-900 px-3"
-            value={pinAgain}
-            onChange={(event) => setPinAgain(event.target.value.replace(/\D/g, '').slice(0, 6))}
-          />
-        ) : null}
-        {error ? <p className="text-sm text-red-200">{error}</p> : null}
-        <p className="text-sm text-amber-100/70">{mode === 'login' ? t('jukebox.forgotPin') : t('common.privacy')}</p>
-        <button type="submit" className="min-h-12 rounded-xl bg-amber-500 px-4 font-medium text-stone-950">
-          {mode === 'signup' ? t('jukebox.signUp') : t('jukebox.logIn')}
-        </button>
-      </form>
-      <button type="button" className="min-h-12 text-sm text-amber-100 underline" onClick={() => setMode(mode === 'signup' ? 'login' : 'signup')}>
-        {mode === 'signup' ? t('jukebox.haveAccount') : t('jukebox.newHere')}
-      </button>
-    </main>
-  );
-}
-
-function AdminLogin() {
-  const { t } = useI18n();
-  const isAdmin = useJukebox((state) => state.isAdmin);
-  const reconnect = useJukebox((state) => state.reconnect);
-  const [open, setOpen] = useState(false);
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const onHost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-  if (isAdmin || !onHost) return null;
-  return (
-    <div className="mt-4">
-      {open ? (
-        <form
-          className="flex flex-wrap gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void api<{ adminToken: string }>('/api/admin/login', {
-              method: 'POST',
-              body: JSON.stringify({ password }),
-            })
-              .then((result) => {
-                localStorage.setItem('hj.adminToken', result.adminToken);
-                localStorage.setItem('hj.staffToken', result.adminToken);
-                setOpen(false);
-                reconnect();
-              })
-              .catch((err: unknown) => setError(err instanceof Error ? err.message : t('loginFailed')));
-          }}
-        >
-          <input
-            type="password"
-            required
-            placeholder={t('adminPassword')}
-            className="rounded-xl bg-stone-900 px-3 py-2"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-          <button type="submit" className="rounded-xl bg-amber-500 px-3 py-2 text-stone-950">
-            {t('signIn')}
-          </button>
-        </form>
-      ) : (
-        <button type="button" className="text-sm text-amber-200/70" onClick={() => setOpen(true)}>
-          {t('admin')}
-        </button>
-      )}
-      <p className="mt-2 text-sm text-amber-100/70">{t('passwordFromEarlier')}</p>
-      {error ? <p className="text-sm text-red-200">{error}</p> : null}
-    </div>
   );
 }

@@ -315,10 +315,11 @@ describe('queue fairness', () => {
     expect(qr.statusCode).toBe(200);
     expect(qr.json().svg).toContain('<svg');
     expect(qr.json().url).toContain('t=');
-    const page = await app.inject({ method: 'GET', url: '/host' });
-    expect(page.statusCode).toBe(200);
-    expect(page.body).toContain('Hrvatko Jukebox');
-    const remote = await app.inject({ method: 'GET', url: '/host', remoteAddress: '10.4.4.4' });
-    expect(remote.statusCode).toBe(403);
+    const hello = await app.inject({ method: 'GET', url: '/api/hello' });
+    expect(hello.json().name).toBe('Hrvatko Jukebox');
+    expect(hello.json().pcUrl).toContain('hrvatkojukebox');
+    const invite = await app.inject({ method: 'GET', url: '/api/invite', headers: admin });
+    expect(invite.statusCode).toBe(200);
+    expect(invite.json().svg).toContain('<svg');
   });
 });

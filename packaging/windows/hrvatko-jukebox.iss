@@ -3,11 +3,12 @@
 ; mpv and ffmpeg), then compile this script with Inno Setup 6 (ISCC). On Linux,
 ; pnpm package:win -- --iscc runs ISCC under Wine.
 ; package-win.mjs passes /DAppVersion=<root package.json version>.
-; User data stays in %APPDATA%\HrvatkoJukebox and is neither installed nor deleted.
+; User data lives in %APPDATA%\HrvatkoJukebox. Uninstall asks to delete it
+; (default Yes). Silent uninstall deletes it too; /KEEPDATA keeps it.
 
 #define AppName "Hrvatko Jukebox"
 #ifndef AppVersion
-  #define AppVersion "0.6.0"
+  #define AppVersion "0.7.0"
 #endif
 
 [Setup]
@@ -82,8 +83,42 @@ Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile
 
 [UninstallDelete]
 Type: files; Name: "{userstartup}\Hrvatko Jukebox.lnk"
+Type: dirifempty; Name: "{app}"
 
 [Code]
+var
+  DeleteUserData: Boolean;
+
+function CmdLineParamExists(const Param: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), Param) = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  if CmdLineParamExists('/KEEPDATA') then
+    DeleteUserData := False
+  else if UninstallSilent then
+    DeleteUserData := True
+  else
+    DeleteUserData := MsgBox('Also delete accounts, passwords and settings? (Your music files are kept.)', mbConfirmation, MB_YESNO) = IDYES;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usPostUninstall) and DeleteUserData then
+    DelTree(ExpandConstant('{userappdata}\HrvatkoJukebox'), True, True, True);
+end;
+
 // Stop a running host (node.exe) and its mpv/ffmpeg children from this install
 // folder before files are replaced, so locked files do not block an upgrade.
 function PrepareToInstall(var NeedsRestart: Boolean): String;

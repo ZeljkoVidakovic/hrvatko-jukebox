@@ -19,7 +19,9 @@ export function localPortAccepting(port: number, timeoutMs = 300): Promise<boole
 }
 
 export function isAddrInUse(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && (error as { code?: string }).code === 'EADDRINUSE';
+  if (typeof error !== 'object' || error === null || !('code' in error)) return false;
+  const code = (error as { code?: string }).code;
+  return code === 'EADDRINUSE' || code === 'EACCES';
 }
 
 /** Try startPort, then the next ports, up to `attempts` times (about 20). */

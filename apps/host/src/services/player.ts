@@ -23,6 +23,8 @@ export class PlayerService {
   private paused = false;
   private started = false;
   private lastSaved = 0;
+  private lastSeekAt = 0;
+  private lastSeekTarget = 0;
   private tickTimer: NodeJS.Timeout | null = null;
   private previewing = false;
   private clientTimer: NodeJS.Timeout | null = null;
@@ -474,6 +476,8 @@ export class PlayerService {
     const next = Math.max(0, Math.min(duration, positionMs));
     this.positionMs = next;
     this.lastSaved = Date.now();
+    this.lastSeekAt = Date.now();
+    this.lastSeekTarget = next;
     if (this.currentItemId != null) this.queue?.savePosition(this.currentItemId, next);
     if (this.available) await this.mpv?.command(['seek', next / 1000, 'absolute']);
     this.broadcastTick();
@@ -618,9 +622,10 @@ export class PlayerService {
     }
     if (message.event === 'property-change' && message.name === 'time-pos' && typeof message.data === 'number') {
       const next = message.data * 1000;
-      // Ignore stale IPC time-pos after a seek: mpv still reports 0 on a restore,
-      // or the old position after Previous/rewind, until the seek command lands.
-      if (Math.abs(next - this.positionMs) > 1000 && Date.now() - this.lastSaved < 1500) return;
+      // Ignore stale IPC time-pos after a seek. Windows mpv can keep reporting
+      // the old position for a few seconds after seek/previous.
+      if (Date.now() - this.lastSeekAt < 4000 && Math.abs(next - this.lastSeekTarget) > 1200) return;
+      if (Math.abs(next - this.positionMs) > 1000 && Date.now() - this.lastSaved < 2500) return;
       this.positionMs = next;
       const now = Date.now();
       if (this.currentItemId != null && now - this.lastSaved > 5000) {
