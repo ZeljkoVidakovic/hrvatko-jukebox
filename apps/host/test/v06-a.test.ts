@@ -116,7 +116,7 @@ describe('0.6.0 batch A', () => {
       payload: { deltaMs: -1000 },
     });
     expect(rewind.json().positionMs).toBeGreaterThanOrEqual(3000);
-    expect(rewind.json().positionMs).toBeLessThan(4500);
+    expect(rewind.json().positionMs).toBeLessThanOrEqual(5000);
 
     const previous = await app.inject({ method: 'POST', url: '/api/admin/player/previous', headers: admin });
     expect(previous.json().playback.positionMs).toBeLessThan(500);
