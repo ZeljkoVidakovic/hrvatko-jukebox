@@ -16,6 +16,7 @@ import {
   SettingsPanel,
   SponsorsPanel,
   TokensPanel,
+  TvsPanel,
 } from './panels';
 
 const queryClient = new QueryClient();
@@ -30,6 +31,7 @@ const SECTIONS = [
   ['floor', 'staff.floor'],
   ['inbox', 'staff.inbox'],
   ['sponsors', 'staff.sponsors'],
+  ['tvs', 'staff.tvs'],
   ['reports', 'staff.reports'],
   ['settings', 'staff.settings'],
 ] as const;
@@ -99,6 +101,7 @@ function Shell() {
       {section === 'floor' ? <FloorPanel /> : null}
       {section === 'inbox' ? <InboxPanel /> : null}
       {section === 'sponsors' ? <SponsorsPanel /> : null}
+      {section === 'tvs' ? <TvsPanel /> : null}
       {section === 'reports' ? <ReportsPanel /> : null}
       {section === 'settings' ? <SettingsPanel /> : null}
     </main>

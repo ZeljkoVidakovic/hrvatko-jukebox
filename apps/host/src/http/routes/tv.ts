@@ -9,21 +9,67 @@ type TvScreen = (typeof SCREENS)[number];
 
 export function registerTvRoutes(app: FastifyInstance, ctx: HostContext): void {
   app.get('/api/tv', { config: { auth: 'public' } }, async (request) => {
-    const query = z.object({ screen: z.enum(SCREENS).optional() }).parse(request.query);
-    return tvPayload(ctx, query.screen);
+    const query = z
+      .object({
+        screen: z.string().optional(),
+        tvId: z.string().optional(),
+      })
+      .parse(request.query);
+    const stored = ctx.tvs.screenOf(query.tvId);
+    return tvPayload(ctx, query.screen || stored);
   });
   app.get('/api/admin/tv', { config: { auth: 'admin' } }, async () => tvPayload(ctx));
+  app.get('/api/admin/tvs', { config: { auth: 'staff' } }, async () => ({
+    tvs: ctx.tvs.list(),
+    tvUrl: `${ctx.net.origin()}/tv`,
+  }));
+  app.patch('/api/admin/tvs/:id', { config: { auth: 'staff' } }, async (request) => {
+    const body = z.object({ name: z.string().max(80).optional(), screen: z.string().optional() }).parse(request.body);
+    return ctx.tvs.patch((request.params as { id: string }).id, body);
+  });
+  app.post('/api/admin/tvs/:id/announce', { config: { auth: 'staff' } }, async (request) => {
+    const body = z
+      .object({
+        text: z.string().min(1).max(280),
+        durationS: z.number().int().min(3).max(600),
+        image: z.string().max(400).nullable().optional(),
+      })
+      .parse(request.body);
+    return ctx.tvs.announce((request.params as { id: string }).id, body);
+  });
+  app.post('/api/admin/tvs/announce', { config: { auth: 'staff' } }, async (request) => {
+    const body = z
+      .object({
+        text: z.string().min(1).max(280),
+        durationS: z.number().int().min(3).max(600),
+        image: z.string().max(400).nullable().optional(),
+      })
+      .parse(request.body);
+    return ctx.tvs.announce('all', body);
+  });
+  app.delete('/api/admin/tvs/:id', { config: { auth: 'staff' } }, async (request) => {
+    ctx.tvs.forget((request.params as { id: string }).id);
+    return { ok: true };
+  });
 }
 
-function showFor(screen: TvScreen | undefined, saved: { nowPlaying: boolean; queue: boolean; qr: boolean; sponsors: boolean; products: boolean }) {
-  if (screen === 'queue') return { nowPlaying: true, queue: true, qr: true, sponsors: false, products: false };
-  if (screen === 'menu') return { nowPlaying: true, queue: false, qr: false, sponsors: false, products: true };
-  if (screen === 'sponsors') return { nowPlaying: false, queue: false, qr: true, sponsors: true, products: false };
-  if (screen === 'mixed') return { nowPlaying: true, queue: true, qr: true, sponsors: true, products: true };
+function showFor(screen: string | undefined, saved: { nowPlaying: boolean; queue: boolean; qr: boolean; sponsors: boolean; products: boolean }) {
+  const kind = screenKind(screen);
+  if (kind === 'queue') return { nowPlaying: true, queue: true, qr: true, sponsors: false, products: false };
+  if (kind === 'menu' || kind === 'promo') return { nowPlaying: true, queue: false, qr: false, sponsors: false, products: true };
+  if (kind === 'sponsors') return { nowPlaying: false, queue: false, qr: true, sponsors: true, products: false };
+  if (kind === 'mixed') return { nowPlaying: true, queue: true, qr: true, sponsors: true, products: true };
   return saved;
 }
 
-async function tvPayload(ctx: HostContext, screen?: TvScreen) {
+function screenKind(screen: string | undefined): TvScreen | 'promo' | undefined {
+  if (!screen) return undefined;
+  if (screen.startsWith('promo:')) return 'promo';
+  if ((SCREENS as readonly string[]).includes(screen)) return screen as TvScreen;
+  return undefined;
+}
+
+async function tvPayload(ctx: HostContext, screen?: string) {
   const queue = ctx.queue.list();
   const venue = ctx.events.publicVenue();
   const event = ctx.events.publicEvent();
@@ -31,11 +77,20 @@ async function tvPayload(ctx: HostContext, screen?: TvScreen) {
   const shortUrl = ctx.net.shortJoinUrl();
   const shortSvg = await QRCode.toString(shortUrl, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
   const menu = ctx.catalog.menu();
-  const highlights = [
+  let highlights = [
     ...menu.featured,
     ...menu.categories.flatMap((category) => category.products),
     ...menu.uncategorised,
   ].slice(0, 8);
+  const promoId = screen?.startsWith('promo:') ? Number(screen.slice(6)) : null;
+  if (promoId) {
+    const all = [
+      ...menu.featured,
+      ...menu.categories.flatMap((category) => category.products),
+      ...menu.uncategorised,
+    ];
+    highlights = all.filter((item) => item.id === promoId).slice(0, 1);
+  }
   const saved = {
     nowPlaying: ctx.settings.get('tv_show_now_playing'),
     queue: ctx.settings.get('tv_show_queue'),

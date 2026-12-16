@@ -10,6 +10,7 @@ import {
   SponsorsPanel,
   StaffAccounts,
   TokensPanel,
+  TvsPanel,
 } from './panels';
 
 const NAV = [
@@ -55,7 +56,7 @@ export function AdminShell({ music }: { music: ReactNode }) {
       {authed && section === 'orders' ? <OrdersPanel /> : null}
       {authed && section === 'tokens' ? <TokensPanel /> : null}
       {authed && section === 'staff' ? <StaffAccounts /> : null}
-      {authed && section === 'tvs' ? <p className="text-sm text-amber-100/80">{t('staff.tvsSoon')}</p> : null}
+      {authed && section === 'tvs' ? <TvsPanel /> : null}
       {authed && section === 'settings' ? <SettingsPanel /> : null}
     </section>
   );

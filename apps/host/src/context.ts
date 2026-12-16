@@ -33,6 +33,7 @@ import { SponsorService } from './services/sponsors.js';
 import { StaffService } from './services/staff.js';
 import { StreamTokens } from './services/stream-token.js';
 import { TokenService } from './services/tokens.js';
+import { TvService } from './services/tvs.js';
 import { UploadService } from './services/uploads.js';
 import { SettingsService } from './services/settings.js';
 import { hostVersion } from './version.js';
@@ -75,6 +76,7 @@ export interface HostContext {
   tokens: StreamTokens;
   bridge: BridgeService;
   radio: RadioService;
+  tvs: TvService;
   hostId: string;
   version: string;
   stopTimers: () => void;
@@ -198,6 +200,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
   const bridge = new BridgeService(queue, player, settings, tokens, net, hub, config.port);
   player.attachBridge(bridge);
   const radio = new RadioService(db, settings, hub, queue, player, tokens, paths.radioIconsDir, readVersion());
+  const tvs = new TvService(db, hub);
   return {
     db,
     paths,
@@ -229,6 +232,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
     tokens,
     bridge,
     radio,
+    tvs,
     hostId,
     version: readVersion(),
     stopTimers: () => clearInterval(timer),

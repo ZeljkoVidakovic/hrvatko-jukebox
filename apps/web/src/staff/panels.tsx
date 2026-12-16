@@ -883,3 +883,111 @@ export function StaffAccounts() {
     </section>
   );
 }
+
+type TvDevice = {
+  id: string;
+  name: string | null;
+  code: string;
+  screen: string;
+  lastSeen: number;
+  online: boolean;
+};
+
+export function TvsPanel() {
+  const { t } = useI18n();
+  const query = useQuery({
+    queryKey: ['tvs'],
+    queryFn: () => staffApi<{ tvs: TvDevice[]; tvUrl: string }>('/api/admin/tvs'),
+    refetchInterval: 4000,
+  });
+  const [text, setText] = useState('');
+  const [seconds, setSeconds] = useState('20');
+  const tvs = query.data?.tvs ?? [];
+  const tvUrl = query.data?.tvUrl ?? `${location.origin}/tv`;
+  return (
+    <section className="flex flex-col gap-4 overflow-x-hidden">
+      <p className="break-all text-sm text-amber-100/80">{tvUrl}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          tone="quiet"
+          onClick={() => {
+            void navigator.clipboard.writeText(tvUrl).then(() => toast.success(t('common.copied')));
+          }}
+        >
+          {t('staff.copyTvLink')}
+        </Button>
+      </div>
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void staffApi('/api/admin/tvs/announce', {
+            method: 'POST',
+            body: JSON.stringify({ text, durationS: Number(seconds) || 20 }),
+          })
+            .then(() => {
+              setText('');
+              toast.success(t('staff.announce'));
+            })
+            .catch((error: unknown) => toast.error(errText(error, t('staff.announce'))));
+        }}
+      >
+        <input className="min-h-12 rounded-xl bg-stone-900 px-3" placeholder={t('staff.announce')} value={text} onChange={(event) => setText(event.target.value)} />
+        <input className="min-h-12 w-28 rounded-xl bg-stone-900 px-3" inputMode="numeric" aria-label={t('staff.duration')} value={seconds} onChange={(event) => setSeconds(event.target.value)} />
+        <Button type="submit">{t('staff.sendAnnounce')}</Button>
+      </form>
+      {tvs.length === 0 ? <p>{t('staff.empty')}</p> : null}
+      <ul className="flex flex-col gap-3">
+        {tvs.map((tv) => (
+          <li key={tv.id} className="flex flex-col gap-2 rounded-xl bg-stone-900 p-3">
+            <p className="flex flex-wrap items-center gap-2">
+              <span className={`inline-block h-3 w-3 rounded-full ${tv.online ? 'bg-emerald-400' : 'bg-stone-600'}`} />
+              <span className="font-medium">{tv.name || `TV ${tv.code}`}</span>
+              <span className="text-sm text-stone-400">{tv.online ? t('staff.online') : t('staff.offline')}</span>
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ['queue', 'staff.screenQueue'],
+                  ['menu', 'staff.screenMenu'],
+                  ['sponsors', 'staff.screenSponsors'],
+                  ['mixed', 'staff.screenMixed'],
+                ] as const
+              ).map(([screen, key]) => (
+                <Button
+                  key={screen}
+                  tone={tv.screen === screen ? 'accent' : 'quiet'}
+                  type="button"
+                  onClick={() => void staffApi(`/api/admin/tvs/${tv.id}`, { method: 'PATCH', body: JSON.stringify({ screen }) }).then(() => query.refetch())}
+                >
+                  {t(key)}
+                </Button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                tone="quiet"
+                type="button"
+                onClick={() => {
+                  const name = window.prompt(t('staff.name'), tv.name ?? '');
+                  if (name == null) return;
+                  void staffApi(`/api/admin/tvs/${tv.id}`, { method: 'PATCH', body: JSON.stringify({ name }) }).then(() => query.refetch());
+                }}
+              >
+                {t('staff.edit')}
+              </Button>
+              <Button
+                tone="quiet"
+                type="button"
+                onClick={() => void staffApi(`/api/admin/tvs/${tv.id}`, { method: 'DELETE' }).then(() => query.refetch())}
+              >
+                {t('staff.forgetTv')}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

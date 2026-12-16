@@ -57,7 +57,15 @@ export interface QuotaView {
   remaining: number | null;
 }
 
-export type ClientMessage = { type: 'auth'; userToken?: string; adminToken?: string; staffToken?: string };
+export type ClientMessage = {
+  type: 'auth';
+  userToken?: string;
+  adminToken?: string;
+  staffToken?: string;
+  role?: 'tv';
+  tvId?: string;
+  name?: string;
+};
 
 export type ServerMessage =
   | { type: 'ready'; rev: number }
@@ -157,4 +165,7 @@ export type ServerMessage =
   | { type: 'thread.updated'; threadId: number }
   | { type: 'message.created'; threadId: number; messageId: number; userId: string }
   | { type: 'announcement.updated' }
-  | { type: 'sponsors.updated'; rev: number };
+  | { type: 'sponsors.updated'; rev: number }
+  | { type: 'tv.hello'; id: string; name: string | null; code: string; screen: string }
+  | { type: 'tv.screen'; screen: string }
+  | { type: 'tv.announce'; text: string; until: number; image?: string | null };
