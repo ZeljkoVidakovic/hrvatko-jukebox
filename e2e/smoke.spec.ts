@@ -18,11 +18,10 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
   await shot(page, 'login.png');
   await page.getByPlaceholder('Venue or party name').fill('Kod Mire');
   await page.getByPlaceholder('Admin password').fill('correct-horse');
+  await page.getByPlaceholder('Password again').fill('correct-horse');
   await page.getByPlaceholder('Music folder (optional)').fill(music);
   await page.getByRole('radio', { name: 'Bar' }).click();
   await page.getByRole('button', { name: 'Create admin' }).click();
-  await expect(page.getByText('Open this address on a phone')).toBeVisible();
-  await page.getByRole('button', { name: 'The phone can see it' }).click();
   await expect(page.getByRole('button', { name: 'Music & Queue' })).toBeVisible({ timeout: 15_000 });
 
   await page.goto('/?as=guest');

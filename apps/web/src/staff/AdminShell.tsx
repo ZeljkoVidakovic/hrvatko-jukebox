@@ -34,9 +34,17 @@ const NAV = [
 
 type Section = (typeof NAV)[number][0];
 
-export function AdminShell({ music, invite }: { music: ReactNode; invite?: ReactNode }) {
+export function AdminShell({
+  music,
+  invite,
+  initialSection = 'music',
+}: {
+  music: ReactNode;
+  invite?: ReactNode;
+  initialSection?: Section;
+}) {
   const { t } = useI18n();
-  const [section, setSection] = useState<Section>('music');
+  const [section, setSection] = useState<Section>(initialSection);
   const [authed, setAuthed] = useState(() => Boolean(staffToken() || adminToken()));
 
   useEffect(() => {

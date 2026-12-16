@@ -154,6 +154,10 @@ const en = {
   deleteSongs: 'Delete selected songs',
   confirmDelete: 'Delete these songs from the library? This cannot be undone.',
   selectFolder: 'Choose a folder',
+  adminAccounts: 'Admin accounts',
+  addAdminAccount: 'Add admin',
+  resetPassword: 'Reset password',
+  newPassword: 'New password',
 } as const;
 
 const hr: { [K in keyof typeof en]: string } = {
@@ -312,6 +316,10 @@ const hr: { [K in keyof typeof en]: string } = {
   deleteSongs: 'Obriši odabrane pjesme',
   confirmDelete: 'Obrisati ove pjesme iz kataloga? To se ne može poništiti.',
   selectFolder: 'Odaberi mapu',
+  adminAccounts: 'Admin računi',
+  addAdminAccount: 'Dodaj admina',
+  resetPassword: 'Resetiraj lozinku',
+  newPassword: 'Nova lozinka',
 };
 
 export type MessageKey = keyof typeof en;

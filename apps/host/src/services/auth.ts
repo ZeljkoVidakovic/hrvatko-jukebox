@@ -84,12 +84,18 @@ export class AuthService {
   }
 
   wipeAccounts(): void {
-    this.db.prepare('DELETE FROM admin_sessions').run();
-    this.db.prepare('DELETE FROM staff_sessions').run();
-    this.db.prepare(`DELETE FROM staff WHERE role != 'owner'`).run();
-    this.db.prepare(`DELETE FROM users WHERE nickname != 'Host'`).run();
-    this.db.prepare(`DELETE FROM settings WHERE key IN ('admin_password_hash', 'admin_username')`).run();
-    this.audit.write(null, 'admin.wipe', {});
+    this.db.pragma('foreign_keys = OFF');
+    try {
+      this.db.prepare('DELETE FROM admin_sessions').run();
+      this.db.prepare('DELETE FROM staff_sessions').run();
+      this.db.prepare(`DELETE FROM staff WHERE role != 'owner'`).run();
+      this.db.prepare('DELETE FROM party_members').run();
+      this.db.prepare(`DELETE FROM users WHERE nickname != 'Host'`).run();
+      this.db.prepare(`DELETE FROM settings WHERE key IN ('admin_password_hash', 'admin_username')`).run();
+      this.audit.write(null, 'admin.wipe', {});
+    } finally {
+      this.db.pragma('foreign_keys = ON');
+    }
   }
 
   joinToken(): string {

@@ -8,19 +8,17 @@ test('approval, banned name, TV ticker and a valid loadfile', async ({ page, req
   if (await page.getByPlaceholder('Venue or party name').isVisible().catch(() => false)) {
     await page.getByPlaceholder('Venue or party name').fill('Radio Bar');
     await page.getByPlaceholder('Admin password').fill('correct-horse');
+    await page.getByPlaceholder('Password again').fill('correct-horse');
     await page.getByPlaceholder('Music folder (optional)').fill(music);
     await page.getByRole('radio', { name: 'Bar' }).click();
     await page.getByRole('button', { name: 'Create admin' }).click();
-    await expect(page.getByText('Open this address on a phone')).toBeVisible();
-    await page.getByRole('button', { name: 'The phone can see it' }).click();
+    await expect(page.getByRole('button', { name: 'Music & Queue' })).toBeVisible({ timeout: 15_000 });
   } else if (await page.getByRole('button', { name: 'I already have an account' }).isVisible().catch(() => false)) {
     /* join form */
   } else if (await page.getByRole('button', { name: 'Log out' }).isVisible().catch(() => false)) {
     await page.getByRole('button', { name: 'Log out' }).click();
   }
-  if (!(await page.getByPlaceholder('Username').isVisible().catch(() => false))) {
-    await page.goto('/?as=guest');
-  }
+  await page.goto('/?as=guest');
 
   await page.getByPlaceholder('Username').fill('jebi123');
   await page.getByPlaceholder('6-digit PIN').fill('135790');

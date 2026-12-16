@@ -68,7 +68,7 @@ export function App() {
     return <p className="p-6 text-amber-100">{error ?? t('connecting')}</p>;
   }
   if (hello.setupRequired) {
-    return <Setup onDone={() => setHello({ ...hello, setupRequired: false })} />;
+    return <Setup hello={hello} />;
   }
   if (!joined) {
     const params = new URLSearchParams(location.search);
@@ -890,35 +890,38 @@ function Welcome({ onReady }: { onReady: () => void }) {
   );
 }
 
-function Setup({ onDone }: { onDone: () => void }) {
+function Setup({ hello }: { hello: HelloResponse }) {
   const { t } = useI18n();
+  const [username, setUsername] = useState(hello.adminUsername || 'admin');
   const [password, setPassword] = useState('');
+  const [passwordAgain, setPasswordAgain] = useState('');
   const [venue, setVenue] = useState('');
   const [musicPath, setMusicPath] = useState('');
   const [partyMode, setPartyMode] = useState<PartyMode>('party');
   const [error, setError] = useState<string | null>(null);
-  const [wifi, setWifi] = useState<{ url: string; qrSvg: string } | null>(null);
+  const [fresh, setFresh] = useState<'ask' | 'keep' | 'wipe'>(hello.hasExistingData ? 'ask' : 'keep');
 
-  if (wifi) {
+  if (fresh === 'ask') {
     return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
+      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-5 px-4">
+        <LanguageToggle />
         <BrandHeader title={t('setupTitle')} />
-        <p>{t('setupWifi')}</p>
-        <p className="break-all rounded-xl bg-stone-900 px-3 py-3">{wifi.url}</p>
-        <div className="w-48 bg-white p-2" dangerouslySetInnerHTML={{ __html: wifi.qrSvg }} />
+        <p className="text-sm text-amber-100/80">{t('startFreshHelp')}</p>
+        <button type="button" className="min-h-14 rounded-2xl bg-amber-500 px-4 text-lg font-semibold text-stone-950" onClick={() => setFresh('keep')}>
+          {t('keepExisting')}
+        </button>
         <button
           type="button"
-          className="min-h-12 rounded-xl bg-amber-500 px-4 font-medium text-stone-950"
+          className="min-h-14 rounded-2xl bg-stone-800 px-4 text-lg font-semibold text-amber-100"
           onClick={() => {
-            if (localStorage.getItem('hj.adminToken')) {
-              location.assign('/host');
-              return;
-            }
-            onDone();
+            void api('/api/setup/wipe', { method: 'POST' })
+              .then(() => setFresh('wipe'))
+              .catch((err: unknown) => setError(err instanceof Error ? err.message : t('setupFailed')));
           }}
         >
-          {t('setupContinue')}
+          {t('startFresh')}
         </button>
+        {error ? <p className="text-sm text-red-200">{error}</p> : null}
       </main>
     );
   }
@@ -932,15 +935,26 @@ function Setup({ onDone }: { onDone: () => void }) {
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
+          if (password !== passwordAgain) {
+            setError(t('adminPasswordAgain'));
+            return;
+          }
           void api<{ joinToken: string; adminToken?: string }>('/api/setup', {
             method: 'POST',
-            body: JSON.stringify({ password, musicPath: musicPath || undefined, partyMode, venueName: venue || undefined }),
+            body: JSON.stringify({
+              username,
+              password,
+              passwordAgain,
+              startFresh: fresh === 'wipe',
+              musicPath: musicPath || undefined,
+              partyMode,
+              venueName: venue || undefined,
+            }),
           })
-            .then(async (result) => {
+            .then((result) => {
               sessionStorage.setItem('hj.joinToken', result.joinToken);
               if (result.adminToken) storeAdminSession(result.adminToken);
-              const tv = await api<{ joinUrl: string; qrSvg: string }>('/api/tv');
-              setWifi({ url: tv.joinUrl, qrSvg: tv.qrSvg });
+              location.assign('/host?invite=1');
             })
             .catch((err: unknown) => setError(err instanceof Error ? err.message : t('setupFailed')));
         }}
@@ -953,6 +967,14 @@ function Setup({ onDone }: { onDone: () => void }) {
           onChange={(event) => setVenue(event.target.value)}
         />
         <input
+          required
+          autoComplete="username"
+          placeholder={t('adminUsername')}
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+        />
+        <input
           type="password"
           required
           minLength={8}
@@ -961,6 +983,16 @@ function Setup({ onDone }: { onDone: () => void }) {
           className="min-h-12 rounded-xl bg-stone-900 px-3"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
+        />
+        <input
+          type="password"
+          required
+          minLength={8}
+          autoComplete="new-password"
+          placeholder={t('adminPasswordAgain')}
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
+          value={passwordAgain}
+          onChange={(event) => setPasswordAgain(event.target.value)}
         />
         <label className="flex flex-col gap-2 text-sm">
           {t('jukebox.partyMode')}
