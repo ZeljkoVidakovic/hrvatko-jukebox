@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import type { PartyMode } from '@hrvatko-jukebox/shared';
 import { staffApi } from '../api';
+import { FolderPicker } from '../components/FolderPicker';
 import { ModeSwitch } from '../components/ModeSwitch';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/button';
@@ -162,8 +163,9 @@ export function SettingsForm() {
       </label>
       <label className="flex flex-col gap-1 text-sm">
         {t('staff.library')}
-        <span className="flex gap-2">
-          <input className="min-h-12 flex-1 rounded-xl bg-stone-900 px-3" value={folder} onChange={(event) => setFolder(event.target.value)} />
+        <span className="flex min-w-0 flex-wrap gap-2">
+          <input className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-3" value={folder} onChange={(event) => setFolder(event.target.value)} />
+          <FolderPicker staff value={folder} onSelect={setFolder} />
           <Button
             type="button"
             onClick={() =>
@@ -198,7 +200,10 @@ export function SettingsForm() {
       </Button>
       <label className="flex flex-col gap-1 text-sm">
         {t('staff.uploadsFolder')}
-        <input className="min-h-12 rounded-xl bg-stone-900 px-3" placeholder={loaded.uploadsRoot ?? ''} value={uploads} onChange={(event) => setUploads(event.target.value)} />
+        <span className="flex min-w-0 flex-wrap gap-2">
+          <input className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-3" placeholder={loaded.uploadsRoot ?? ''} value={uploads} onChange={(event) => setUploads(event.target.value)} />
+          <FolderPicker staff value={uploads || loaded.uploadsRoot || ''} onSelect={setUploads} />
+        </span>
       </label>
       <p className="text-sm text-stone-400">
         {t('staff.dataFolder')}: {loaded.dataDir}

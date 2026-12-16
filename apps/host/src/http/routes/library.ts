@@ -1,8 +1,9 @@
 import { searchQuerySchema, rootBodySchema } from '@hrvatko-jukebox/shared';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { FastifyInstance } from 'fastify';
 import type { HostContext } from '../../context.js';
 import { HttpError } from '../errors.js';
+import { isLocalhost } from '../hooks/auth.js';
 import { presentTrack } from '../../services/library.js';
 
 const rescanSchema = z.object({ rootId: z.number().int().positive().optional() });
@@ -124,8 +125,34 @@ export function registerLibraryRoutes(app: FastifyInstance, ctx: HostContext): v
 
   app.get('/api/admin/library/scan', { config: { auth: 'admin' } }, async () => ctx.library.progress);
 
-  app.get('/api/admin/fs/browse', { config: { auth: 'admin' } }, async (request) => {
+  app.get('/api/admin/fs/browse', { config: { auth: 'public' } }, async (request) => {
+    assertFolderBrowse(ctx, request);
     const query = browseQuery.parse(request.query);
     return ctx.library.browseFs(query.path);
   });
+
+  app.get('/api/admin/fs/list', { config: { auth: 'public' } }, async (request) => {
+    assertFolderBrowse(ctx, request);
+    const query = browseQuery.parse(request.query);
+    return ctx.library.browseFs(query.path);
+  });
+}
+
+function assertFolderBrowse(ctx: HostContext, request: FastifyRequest): void {
+  const setup = !ctx.settings.raw('admin_password_hash');
+  if (setup && isLocalhost(request.ip)) return;
+  const header = request.headers.authorization;
+  const adminHeader = request.headers['x-admin-token'];
+  const token =
+    (Array.isArray(adminHeader) ? adminHeader[0] : adminHeader) ||
+    (header?.startsWith('Bearer ') ? header.slice(7) : undefined);
+  const staff = ctx.staff.fromToken(token);
+  const admin = ctx.auth.adminFromToken(token);
+  const role = staff?.role ?? (admin ? 'owner' : null);
+  if (role !== 'admin' && role !== 'owner') {
+    throw new HttpError(401, 'UNAUTHORIZED', 'Sign in as admin');
+  }
+  if (!ctx.settings.get('admin_lan_access') && !isLocalhost(request.ip)) {
+    throw new HttpError(403, 'FORBIDDEN', 'Admin sign-in is only allowed on this computer');
+  }
 }

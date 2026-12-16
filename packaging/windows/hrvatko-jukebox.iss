@@ -49,11 +49,13 @@ Type: filesandordirs; Name: "{app}\app"
 [Files]
 Source: "staging\HrvatkoJukebox\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "hrvatko-jukebox.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "reset-admin.cmd"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-jukebox.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\hrvatko-jukebox.ico"; Comment: "Start the jukebox and open it in the browser"
 Name: "{group}\{#AppName} (console, for troubleshooting)"; Filename: "{app}\hrvatko-jukebox.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\hrvatko-jukebox.ico"
 Name: "{group}\Keep PC awake (party mode)"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\keep-awake.ps1"""; WorkingDir: "{app}"
+Name: "{group}\Reset admin password"; Filename: "{app}\reset-admin.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\hrvatko-jukebox.ico"; Comment: "Clear the admin password. Music and settings stay."
 Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-jukebox.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\hrvatko-jukebox.ico"; Tasks: desktopicon
 ; Same file name the tray's "Start with Windows" toggle uses, so both agree.

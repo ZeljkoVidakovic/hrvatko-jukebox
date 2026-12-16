@@ -384,11 +384,16 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
         available: z.boolean().optional(),
         featured: z.boolean().optional(),
         featuredRank: z.number().int().optional(),
+        featuredUntil: z.number().int().nullable().optional(),
         sku: z.string().max(40).nullable().optional(),
         sort: z.number().int().optional(),
       })
       .parse(request.body);
     ctx.catalog.patch(Number((request.params as { id: string }).id), body);
+    return { ok: true };
+  });
+  app.delete('/api/products/:id', { config: { auth: 'staff', capability: 'products.edit' } }, async (request) => {
+    ctx.catalog.archive(Number((request.params as { id: string }).id), true);
     return { ok: true };
   });
   app.post('/api/products/:id/image', { config: { auth: 'staff', capability: 'products.edit' } }, async (request) => {
@@ -633,9 +638,11 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
         linkUrl: z.string().max(300).nullable().optional(),
         alt: z.record(z.string(), z.string()).optional(),
         weight: z.number().int().min(1).max(100).optional(),
+        placement: z.enum(['guest', 'tv', 'both']).optional(),
       })
       .parse(request.body);
     const id = ctx.sponsors.create({ name: body.name, linkUrl: body.linkUrl, alt: body.alt as I18nMap, weight: body.weight ?? 1 });
+    if (body.placement) ctx.sponsors.patch(id, { placement: body.placement });
     return reply.code(201).send({ id });
   });
   app.post('/api/sponsors/:id/image', { config: { auth: 'admin' } }, async (request) => {

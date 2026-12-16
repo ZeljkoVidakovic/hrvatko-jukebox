@@ -1,0 +1,62 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { adminToken, staffToken } from '../api';
+import { useI18n } from '../i18n';
+import { Button } from '../ui/button';
+import {
+  FloorPanel,
+  MenuPanel,
+  OrdersPanel,
+  SettingsPanel,
+  SponsorsPanel,
+  StaffAccounts,
+  TokensPanel,
+} from './panels';
+
+const NAV = [
+  ['music', 'staff.musicQueue'],
+  ['menu', 'staff.menuPromo'],
+  ['sponsors', 'staff.sponsorsAds'],
+  ['floor', 'staff.tablesFloor'],
+  ['orders', 'staff.orders'],
+  ['tokens', 'staff.tokensPay'],
+  ['staff', 'staff.staffAccounts'],
+  ['tvs', 'staff.tvs'],
+  ['settings', 'staff.settings'],
+] as const;
+
+type Section = (typeof NAV)[number][0];
+
+export function AdminShell({ music }: { music: ReactNode }) {
+  const { t } = useI18n();
+  const [section, setSection] = useState<Section>('music');
+  const [authed, setAuthed] = useState(() => Boolean(staffToken() || adminToken()));
+
+  useEffect(() => {
+    const admin = adminToken();
+    if (admin && !staffToken()) localStorage.setItem('hj.staffToken', admin);
+    setAuthed(Boolean(staffToken() || adminToken()));
+  }, []);
+
+  return (
+    <section className="flex min-w-0 flex-col gap-4 overflow-x-hidden">
+      {authed ? (
+        <nav className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {NAV.map(([id, key]) => (
+            <Button key={id} tone={section === id ? 'accent' : 'quiet'} type="button" onClick={() => setSection(id)}>
+              {t(key)}
+            </Button>
+          ))}
+        </nav>
+      ) : null}
+      {section === 'music' || !authed ? music : null}
+      {authed && section === 'menu' ? <MenuPanel /> : null}
+      {authed && section === 'sponsors' ? <SponsorsPanel /> : null}
+      {authed && section === 'floor' ? <FloorPanel /> : null}
+      {authed && section === 'orders' ? <OrdersPanel /> : null}
+      {authed && section === 'tokens' ? <TokensPanel /> : null}
+      {authed && section === 'staff' ? <StaffAccounts /> : null}
+      {authed && section === 'tvs' ? <p className="text-sm text-amber-100/80">{t('staff.tvsSoon')}</p> : null}
+      {authed && section === 'settings' ? <SettingsPanel /> : null}
+    </section>
+  );
+}

@@ -24,9 +24,26 @@ export function staffToken(): string | null {
 }
 
 /** Staff calls use the staff bearer only. A waiter token is never stored as the admin token. */
+export async function staffDownload(path: string, filename: string): Promise<void> {
+  const headers = new Headers();
+  const token = staffToken();
+  if (token) headers.set('authorization', `Bearer ${token}`);
+  const res = await fetch(absoluteUrl(path), { headers });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export async function staffApi<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
-  if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
+  if (init?.body && !(init.body instanceof FormData) && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
   const token = staffToken();
   if (token) headers.set('authorization', `Bearer ${token}`);
   const res = await fetch(absoluteUrl(path), { ...init, headers });
@@ -45,7 +62,9 @@ export async function staffApi<T>(path: string, init?: RequestInit): Promise<T> 
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
-  if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
+  if (init?.body && !(init.body instanceof FormData) && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
   const user = userToken();
   const admin = adminToken();
   if (user && !headers.has('authorization')) headers.set('authorization', `Bearer ${user}`);

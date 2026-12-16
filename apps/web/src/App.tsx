@@ -1,6 +1,8 @@
 import type { HelloResponse, PartyMode } from '@hrvatko-jukebox/shared';
 import { parseJoinUrl } from '@hrvatko-jukebox/shared';
+import { FolderPicker } from './components/FolderPicker';
 import { ModeSwitch } from './components/ModeSwitch';
+import { AdminShell } from './staff/AdminShell';
 import { useEffect, useState } from 'react';
 import { absoluteUrl, adminToken, api, apiBase, userToken, type LibraryRoot, type Track } from './api';
 import { BrowserBridge } from './bridge/client';
@@ -142,11 +144,15 @@ export function App() {
       ) : null}
       {tab === 'radio' ? <RadioPanel /> : null}
       {tab === 'admin' ? (
-        <>
-          <PartySettings />
-          <OutputPanel />
-          <AdminLibrary />
-        </>
+        <AdminShell
+          music={
+            <>
+              <PartySettings />
+              <OutputPanel />
+              <AdminLibrary />
+            </>
+          }
+        />
       ) : null}
       <AdminLogin />
       <SponsorBar />
@@ -591,11 +597,9 @@ function OutputPanel() {
 }
 
 function AdminLibrary() {
+  const { t } = useI18n();
   const [roots, setRoots] = useState<LibraryRoot[]>([]);
-  const [browsePath, setBrowsePath] = useState<string | undefined>(undefined);
-  const [dirs, setDirs] = useState<{ name: string; path: string }[]>([]);
-  const [current, setCurrent] = useState('');
-  const [parent, setParent] = useState<string | null>(null);
+  const [folder, setFolder] = useState('');
   const [progress, setProgress] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -604,28 +608,17 @@ function AdminLibrary() {
     setRoots(data.roots);
   }
 
-  async function loadBrowse(next?: string) {
-    const query = next ? `?path=${encodeURIComponent(next)}` : '';
-    const data = await api<{ path: string; parent: string | null; dirs: { name: string; path: string }[] }>(
-      `/api/admin/fs/browse${query}`,
-    );
-    setCurrent(data.path);
-    setParent(data.parent);
-    setDirs(data.dirs);
-    setBrowsePath(data.path);
-  }
-
   useEffect(() => {
     void refresh().catch((err: unknown) => setError(err instanceof Error ? err.message : 'Failed'));
-    void loadBrowse().catch(() => undefined);
   }, []);
 
-  async function addCurrent() {
-    if (!browsePath) return;
+  async function addFolder(path: string) {
+    if (!path) return;
     await api('/api/admin/library/roots', {
       method: 'POST',
-      body: JSON.stringify({ path: browsePath }),
+      body: JSON.stringify({ path }),
     });
+    setFolder(path);
     await refresh();
     setProgress('Folder added. Scanning…');
     await poll();
@@ -657,33 +650,16 @@ function AdminLibrary() {
   return (
     <section className="flex flex-col gap-4">
       {error ? <p className="text-red-200">{error}</p> : null}
-      <p className="text-sm text-amber-100/80">
-        Choose a music folder on this computer. The browser cannot see real paths, so this list comes from the host.
-      </p>
-      <div className="rounded-xl border border-amber-200/15 p-3">
-        <p className="mb-2 truncate text-sm text-amber-200/80">{current || 'This computer'}</p>
-        <div className="mb-2 flex gap-2">
-          {parent ? (
-            <button type="button" className="rounded-lg bg-stone-800 px-3 py-1 text-sm" onClick={() => void loadBrowse(parent)}>
-              Up
-            </button>
-          ) : null}
-          <button type="button" className="rounded-lg bg-amber-500 px-3 py-1 text-sm text-stone-950" onClick={() => void addCurrent()}>
-            Add this folder
-          </button>
-        </div>
-        <ul className="max-h-56 overflow-auto">
-          {dirs.map((dir) => (
-            <li key={dir.path}>
-              <button type="button" className="w-full py-1 text-left text-sm hover:text-amber-300" onClick={() => void loadBrowse(dir.path)}>
-                {dir.name}
-              </button>
-            </li>
-          ))}
-        </ul>
+      <p className="text-sm text-amber-100/80">{t('musicFolder')}</p>
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <input className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-3" value={folder} onChange={(event) => setFolder(event.target.value)} />
+        <FolderPicker value={folder} onSelect={(path) => void addFolder(path)} />
+        <button type="button" className="min-h-12 rounded-xl bg-amber-500 px-3 text-stone-950" onClick={() => void addFolder(folder)}>
+          {t('useFolder')}
+        </button>
       </div>
       <button type="button" className="self-start rounded-xl bg-stone-800 px-4 py-2" onClick={() => void rescan()}>
-        Rescan all
+        {t('staff.rescan')}
       </button>
       <p className="text-sm text-amber-100/70">{progress}</p>
       <ul className="flex flex-col gap-2">
@@ -699,7 +675,7 @@ function AdminLibrary() {
                 void api(`/api/admin/library/roots/${root.id}`, { method: 'DELETE' }).then(() => refresh())
               }
             >
-              Remove
+              {t('jukebox.remove')}
             </button>
           </li>
         ))}
@@ -857,12 +833,15 @@ function Setup({ onDone }: { onDone: () => void }) {
           {t('jukebox.partyMode')}
           <ModeSwitch value={partyMode} onChange={setPartyMode} />
         </label>
-        <input
-          placeholder={t('musicFolder')}
-          className="min-h-12 rounded-xl bg-stone-900 px-3"
-          value={musicPath}
-          onChange={(event) => setMusicPath(event.target.value)}
-        />
+        <div className="flex min-w-0 gap-2">
+          <input
+            placeholder={t('musicFolder')}
+            className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-3"
+            value={musicPath}
+            onChange={(event) => setMusicPath(event.target.value)}
+          />
+          <FolderPicker value={musicPath} onSelect={setMusicPath} />
+        </div>
         {error ? <p className="text-sm text-red-200">{error}</p> : null}
         <button type="submit" className="min-h-12 rounded-xl bg-amber-500 px-4 font-medium text-stone-950">
           {t('createAdmin')}
@@ -1017,6 +996,7 @@ function AdminLogin() {
             })
               .then((result) => {
                 localStorage.setItem('hj.adminToken', result.adminToken);
+                localStorage.setItem('hj.staffToken', result.adminToken);
                 setOpen(false);
                 reconnect();
               })
@@ -1040,6 +1020,7 @@ function AdminLogin() {
           {t('admin')}
         </button>
       )}
+      <p className="mt-2 text-sm text-amber-100/70">{t('passwordFromEarlier')}</p>
       {error ? <p className="text-sm text-red-200">{error}</p> : null}
     </div>
   );

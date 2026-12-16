@@ -95,6 +95,12 @@ const en = {
   stationName: 'Station name',
   disable: 'Disable',
   enable: 'Enable',
+  browse: 'Browse…',
+  thisComputer: 'This computer',
+  up: 'Up',
+  useFolder: 'Use this folder',
+  hasAudio: 'audio',
+  passwordFromEarlier: 'An admin password already exists from an earlier install',
 } as const;
 
 const hr: { [K in keyof typeof en]: string } = {
@@ -194,6 +200,12 @@ const hr: { [K in keyof typeof en]: string } = {
   stationName: 'Ime postaje',
   disable: 'Isključi',
   enable: 'Uključi',
+  browse: 'Pregledaj…',
+  thisComputer: 'Ovo računalo',
+  up: 'Gore',
+  useFolder: 'Koristi ovu mapu',
+  hasAudio: 'glazba',
+  passwordFromEarlier: 'Administratorska lozinka već postoji s ranije instalacije',
 };
 
 export type MessageKey = keyof typeof en;

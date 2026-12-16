@@ -5,6 +5,7 @@ import type { DB } from '../db/index.js';
 import { HttpError } from '../http/errors.js';
 import type { Logger } from '../logger.js';
 import { artHash, imageMime, readTags } from './metadata.js';
+import { listHostFolders } from './fs-browse.js';
 import { fallbackNames, relativeParts, walkAudioFiles } from './scanner.js';
 
 export interface LibraryRoot {
@@ -519,26 +520,8 @@ export class LibraryService {
     return { bytes, mime: imageMime(bytes) };
   }
 
-  browseFs(folder?: string): { path: string; parent: string | null; dirs: { name: string; path: string }[] } {
-    if (!folder && process.platform === 'win32') {
-      const dirs = [];
-      for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
-        const drive = `${letter}:\\`;
-        if (fs.existsSync(drive)) dirs.push({ name: drive, path: drive });
-      }
-      return { path: '', parent: null, dirs };
-    }
-    const resolved = path.resolve(folder || (process.platform === 'win32' ? 'C:\\' : '/'));
-    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
-      throw new HttpError(404, 'NOT_FOUND', 'Directory not found');
-    }
-    const dirs = fs
-      .readdirSync(resolved, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-      .map((entry) => ({ name: entry.name, path: path.join(resolved, entry.name) }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    const parent = path.dirname(resolved);
-    return { path: resolved, parent: parent === resolved ? null : parent, dirs };
+  browseFs(folder?: string) {
+    return listHostFolders(folder);
   }
 
   findUpload(userId: string, sha256: string): number | null {
