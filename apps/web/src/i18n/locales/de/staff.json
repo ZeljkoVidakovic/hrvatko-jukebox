@@ -31,7 +31,6 @@
   "tokensOn": "Song-Jetons",
   "sponsorsOn": "Sponsoren",
   "grant": "Jetons freigeben",
-  "reject": "Ablehnen",
   "price": "Preis in Cent",
   "stock": "Bestand",
   "create": "Hinzufügen",
@@ -139,5 +138,17 @@
   "bothPlaces": "Handys und TVs",
   "on": "An",
   "off": "Aus",
-  "archive": "Entfernen"
+  "archive": "Entfernen",
+  "approveGuests": "Neue Gäste freigeben",
+  "bannedNames": "Verbotene Namen",
+  "bannedExact": "Exakter Benutzername",
+  "bannedContains": "Enthält Wort/Teil",
+  "renameApprove": "Umbenennen und freigeben",
+  "flagged": "Markierter Name",
+  "welcomeTicker": "Namen",
+  "tvShowNames": "Willkommensticker",
+  "guests": "Gäste",
+  "importList": "Liste importieren",
+  "exportList": "Liste exportieren",
+  "screenNames": "Namen"
 }

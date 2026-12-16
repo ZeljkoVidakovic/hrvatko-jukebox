@@ -134,6 +134,7 @@ export const settingsPatchSchema = z
     tvShowQr: z.boolean().optional(),
     tvShowSponsors: z.boolean().optional(),
     tvShowProducts: z.boolean().optional(),
+    tvShowNames: z.boolean().optional(),
     listenPort: z.number().int().min(1).max(65535).optional(),
     volume: z.number().int().min(0).max(100).optional(),
     outputDeviceName: z.string().min(1).max(200).optional(),

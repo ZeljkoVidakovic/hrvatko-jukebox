@@ -31,7 +31,6 @@
   "tokensOn": "Žetoni za pjesme",
   "sponsorsOn": "Sponzori",
   "grant": "Odobri žetone",
-  "reject": "Odbij",
   "price": "Cijena u centima",
   "stock": "Zaliha",
   "create": "Dodaj",
@@ -139,5 +138,17 @@
   "bothPlaces": "Telefoni i TV",
   "on": "Uključeno",
   "off": "Isključeno",
-  "archive": "Ukloni"
+  "archive": "Ukloni",
+  "approveGuests": "Odobri nove goste",
+  "bannedNames": "Zabranjena imena",
+  "bannedExact": "Točno korisničko ime",
+  "bannedContains": "Sadrži riječ/dio",
+  "renameApprove": "Preimenuj i odobri",
+  "flagged": "Označeno ime",
+  "welcomeTicker": "Imena",
+  "tvShowNames": "Pozdravni ticker",
+  "guests": "Gosti",
+  "importList": "Uvezi popis",
+  "exportList": "Izvezi popis",
+  "screenNames": "Imena"
 }

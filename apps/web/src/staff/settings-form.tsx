@@ -28,6 +28,8 @@ type Settings = {
   explicitFilter: boolean;
   guestsCanQueue: boolean;
   guestsCanSkip: boolean;
+  joinApproval: 'off' | 'on';
+  tvShowNames: boolean;
   allowGuestUploads: boolean;
   perUserLimit: number | null;
   partyMode: PartyMode;
@@ -101,6 +103,8 @@ export function SettingsForm() {
       allowGuestUploads: flag('allowGuestUploads', true),
       guestsCanQueue: flag('guestsCanQueue', true),
       guestsCanSkip: flag('guestsCanSkip', true),
+      joinApproval: flag('joinApproval', loaded!.joinApproval ?? 'off'),
+      tvShowNames: flag('tvShowNames', true),
       perUserLimit: limit === '' ? loaded!.perUserLimit : limit === '0' ? null : Number(limit),
       applyLimitToEvent: applyNow,
       explicitFilter: flag('explicitFilter', false),
@@ -160,6 +164,14 @@ export function SettingsForm() {
       <label className="flex min-h-12 items-center gap-2">
         <input type="checkbox" checked={flag('queueSkipEnabled', false)} onChange={(event) => setFlags({ ...flags, queueSkipEnabled: event.target.checked })} />
         {t('staff.skipPrice')}
+      </label>
+      <label className="flex min-h-12 items-center gap-2">
+        <input
+          type="checkbox"
+          checked={flag('joinApproval', loaded.joinApproval ?? 'off') === 'on'}
+          onChange={(event) => setFlags({ ...flags, joinApproval: event.target.checked ? 'on' : 'off' })}
+        />
+        {t('staff.approveGuests')}
       </label>
       <label className="flex flex-col gap-1 text-sm">
         {t('staff.library')}
@@ -286,7 +298,7 @@ export function SettingsForm() {
       </fieldset>
       <fieldset className="flex flex-col gap-2">
         <legend className="text-sm">{t('staff.tv')}</legend>
-        {(['tvShowNowPlaying', 'tvShowQueue', 'tvShowQr', 'tvShowSponsors', 'tvShowProducts'] as const).map((key) => (
+        {(['tvShowNowPlaying', 'tvShowQueue', 'tvShowQr', 'tvShowSponsors', 'tvShowProducts', 'tvShowNames'] as const).map((key) => (
           <label key={key} className="flex min-h-12 items-center gap-2">
             <input type="checkbox" checked={flag(key, true)} onChange={(event) => setFlags({ ...flags, [key]: event.target.checked })} />
             {key}

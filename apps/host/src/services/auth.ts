@@ -36,12 +36,17 @@ export function assertGuestPin(pin: string): void {
 export class AuthService {
   private readonly penalties = new Map<string, { fails: number; until: number }>();
   private readonly pinLimits = new RateLimit();
+  private names: { assertAllowed(nickname: string, actor?: string | null): void } | null = null;
 
   constructor(
     private readonly db: DB,
     private readonly settings: SettingsService,
     private readonly audit: AuditLog,
   ) {}
+
+  attachBannedNames(names: { assertAllowed(nickname: string, actor?: string | null): void }): void {
+    this.names = names;
+  }
 
   setupRequired(): boolean {
     return !this.settings.raw('admin_password_hash');
@@ -138,6 +143,7 @@ export class AuthService {
     if (!party) throw new HttpError(403, 'INVALID_TOKEN', 'That join link is not valid');
     const clean = nickname.trim().slice(0, 24);
     if (!clean) throw new HttpError(400, 'VALIDATION', 'Nickname is required');
+    this.names?.assertAllowed(clean);
     const unique = this.uniqueNickname(clean);
     const secret = newSecret();
     const id = crypto.randomUUID();
@@ -169,6 +175,7 @@ export class AuthService {
       .get(joinToken) as { id: string } | undefined;
     if (!party) throw new HttpError(403, 'INVALID_TOKEN', 'That join link is not valid');
     const name = normalUsername(username);
+    this.names?.assertAllowed(name);
     assertGuestPin(pin);
     const taken = this.db
       .prepare(`SELECT id FROM users WHERE username = ? COLLATE NOCASE`)
@@ -270,6 +277,7 @@ export class AuthService {
     if (!clean || clean.toLocaleLowerCase('hr') === 'host') {
       throw new HttpError(400, 'VALIDATION', 'Choose another name');
     }
+    this.names?.assertAllowed(clean, userId);
     const unique = this.uniqueNickname(clean, userId);
     this.db.prepare('UPDATE users SET nickname = ? WHERE id = ?').run(unique, userId);
     return unique;

@@ -170,4 +170,6 @@ export type ServerMessage =
   | { type: 'sponsors.updated'; rev: number }
   | { type: 'tv.hello'; id: string; name: string | null; code: string; screen: string }
   | { type: 'tv.screen'; screen: string }
-  | { type: 'tv.announce'; text: string; until: number; image?: string | null };
+  | { type: 'tv.announce'; text: string; until: number; image?: string | null }
+  | { type: 'tv.names'; names: string[] }
+  | { type: 'user.renamed'; nickname: string };

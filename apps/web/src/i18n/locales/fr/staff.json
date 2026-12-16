@@ -31,7 +31,6 @@
   "tokensOn": "Jetons chanson",
   "sponsorsOn": "Sponsors",
   "grant": "Approuver les jetons",
-  "reject": "Refuser",
   "price": "Prix en centimes",
   "stock": "Stock",
   "create": "Ajouter",
@@ -139,5 +138,17 @@
   "bothPlaces": "Téléphones et TV",
   "on": "Activé",
   "off": "Désactivé",
-  "archive": "Retirer"
+  "archive": "Retirer",
+  "approveGuests": "Approuver les nouveaux invités",
+  "bannedNames": "Noms interdits",
+  "bannedExact": "Nom exact",
+  "bannedContains": "Contient le mot",
+  "renameApprove": "Renommer et approuver",
+  "flagged": "Nom signalé",
+  "welcomeTicker": "Noms",
+  "tvShowNames": "Bandeau de bienvenue",
+  "guests": "Invités",
+  "importList": "Importer la liste",
+  "exportList": "Exporter la liste",
+  "screenNames": "Noms"
 }

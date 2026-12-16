@@ -911,7 +911,10 @@ function Join({ onDone }: { onDone: () => void }) {
               }
               onDone();
             })
-            .catch((err: unknown) => setError(err instanceof Error ? err.message : t('couldNotJoin')));
+            .catch((err: unknown) => {
+              const text = err instanceof Error ? err.message : t('couldNotJoin');
+              setError(/isn't allowed|nije dopušteno/i.test(text) ? t('errors.nameBanned') : text);
+            });
         }}
       >
         {mode === 'signup' ? (

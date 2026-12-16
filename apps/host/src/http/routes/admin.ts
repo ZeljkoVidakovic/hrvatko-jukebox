@@ -111,6 +111,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
       tvShowQr: 'tv_show_qr',
       tvShowSponsors: 'tv_show_sponsors',
       tvShowProducts: 'tv_show_products',
+      tvShowNames: 'tv_show_names',
       listenPort: 'listen_port',
       volume: 'volume',
       defaultLocale: 'default_locale',
@@ -122,6 +123,10 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
     };
     for (const [field, key] of Object.entries(map)) {
       if (field in body) ctx.settings.set(key, body[field as keyof typeof body] as Settings[SettingKey]);
+    }
+    if (body.partyMode && body.joinApproval == null) {
+      if (body.partyMode === 'bar') ctx.settings.set('join_approval', 'on');
+      if (body.partyMode === 'personal') ctx.settings.set('join_approval', 'off');
     }
     if (body.uploadsRootPath) ctx.settings.setRaw('uploads_root_path', body.uploadsRootPath);
     if (body.radioCountries) {
@@ -167,7 +172,9 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
     return settingsView(ctx);
   });
 
-  app.get('/api/admin/users', { config: { auth: 'admin' } }, async () => ({ users: ctx.queue.listUsers() }));
+  app.get('/api/admin/users', { config: { auth: 'admin' } }, async () => ({
+    users: ctx.queue.listUsers().map((user) => ({ ...user, flagged: ctx.names.flagged(user.nickname) })),
+  }));
 
   app.post('/api/admin/users/:id/ban', { config: { auth: 'admin' } }, async (request) => {
     const params = z.object({ id: z.string().min(1) }).parse(request.params);
@@ -198,8 +205,27 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
   app.post('/api/admin/users/:id/rename', { config: { auth: 'admin' } }, async (request) => {
     const params = z.object({ id: z.string().min(1) }).parse(request.params);
     const body = renameUserSchema.parse(request.body);
-    ctx.queue.renameUser(params.id, body.nickname);
+    const nickname = ctx.auth.changeNickname(params.id, body.nickname);
+    ctx.queue.renameUser(params.id, nickname);
+    return { ok: true, nickname };
+  });
+
+  app.get('/api/admin/banned-names', { config: { auth: 'admin' } }, async () => ({ entries: ctx.names.list() }));
+  app.post('/api/admin/banned-names', { config: { auth: 'admin' } }, async (request, reply) => {
+    const body = z.object({ kind: z.enum(['exact', 'contains']), pattern: z.string().min(1).max(40) }).parse(request.body);
+    return reply.code(201).send(ctx.names.add(body.kind, body.pattern));
+  });
+  app.delete('/api/admin/banned-names/:id', { config: { auth: 'admin' } }, async (request) => {
+    ctx.names.remove(Number((request.params as { id: string }).id));
     return { ok: true };
+  });
+  app.get('/api/admin/banned-names/export', { config: { auth: 'admin' } }, async (_request, reply) => {
+    reply.header('content-type', 'text/plain; charset=utf-8');
+    return ctx.names.exportText();
+  });
+  app.post('/api/admin/banned-names/import', { config: { auth: 'admin' } }, async (request) => {
+    const body = z.object({ text: z.string().max(20_000) }).parse(request.body);
+    return ctx.names.importText(body.text);
   });
 
   app.post('/api/admin/users/:id/clear-queue', { config: { auth: 'admin' } }, async (request) => {
@@ -319,6 +345,7 @@ function settingsView(ctx: HostContext) {
     explicitFilter: ctx.settings.get('explicit_filter'),
     guestsCanQueue: ctx.settings.get('guests_can_queue'),
     guestsCanSkip: ctx.settings.get('guests_can_skip'),
+    tvShowNames: ctx.settings.get('tv_show_names'),
     uploadsRoot: ctx.settings.raw('uploads_root_path'),
     dataDir: ctx.paths.dataDir,
     backupsDir: ctx.paths.backupsDir,

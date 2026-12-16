@@ -36,6 +36,7 @@ import { TokenService } from './services/tokens.js';
 import { TvService } from './services/tvs.js';
 import { UploadService } from './services/uploads.js';
 import { SettingsService } from './services/settings.js';
+import { BannedNamesService } from './services/banned-names.js';
 import { ReadyState } from './services/ready.js';
 import { hostVersion } from './version.js';
 
@@ -78,6 +79,7 @@ export interface HostContext {
   bridge: BridgeService;
   radio: RadioService;
   tvs: TvService;
+  names: BannedNamesService;
   ready: ReadyState;
   hostId: string;
   version: string;
@@ -112,6 +114,8 @@ export function createContext(options: BuildOptions = {}): HostContext {
   library.watchAll();
   const audit = new AuditLog(db);
   const auth = new AuthService(db, settings, audit);
+  const names = new BannedNamesService(db, audit);
+  auth.attachBannedNames(names);
   const net = new NetService(settings, config.port);
   const hub = new LiveHub();
   reconcileV2(db);
@@ -236,6 +240,7 @@ export function createContext(options: BuildOptions = {}): HostContext {
     bridge,
     radio,
     tvs,
+    names,
     ready,
     hostId,
     version: readVersion(),

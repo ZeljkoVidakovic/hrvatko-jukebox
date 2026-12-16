@@ -31,7 +31,6 @@
   "tokensOn": "Żetony na piosenki",
   "sponsorsOn": "Sponsorzy",
   "grant": "Zatwierdź żetony",
-  "reject": "Odrzuć",
   "price": "Cena w groszach",
   "stock": "Stan",
   "create": "Dodaj",
@@ -139,5 +138,17 @@
   "bothPlaces": "Telefony i TV",
   "on": "Włączone",
   "off": "Wyłączone",
-  "archive": "Usuń"
+  "archive": "Usuń",
+  "approveGuests": "Zatwierdzaj nowych gości",
+  "bannedNames": "Zakazane nazwy",
+  "bannedExact": "Dokładna nazwa",
+  "bannedContains": "Zawiera słowo",
+  "renameApprove": "Zmień nazwę i zatwierdź",
+  "flagged": "Oznaczone imię",
+  "welcomeTicker": "Imiona",
+  "tvShowNames": "Ticker powitalny",
+  "guests": "Goście",
+  "importList": "Importuj listę",
+  "exportList": "Eksportuj listę",
+  "screenNames": "Imiona"
 }

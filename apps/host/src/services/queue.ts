@@ -538,7 +538,7 @@ export class QueueService {
     return { joinToken: token };
   }
 
-  listUsers(): { id: string; nickname: string; banned: boolean; lastSeenAt: number; queued: number }[] {
+  listUsers(): { id: string; nickname: string; banned: boolean; lastSeenAt: number; queued: number; flagged?: boolean }[] {
     return (
       this.db
         .prepare(
@@ -563,6 +563,26 @@ export class QueueService {
 
   renameUser(userId: string, nickname: string): void {
     this.db.prepare('UPDATE users SET nickname = ? WHERE id = ?').run(nickname, userId);
+    this.hub.send(userId, { type: 'user.renamed', nickname });
+    this.hub.broadcast({ type: 'users.updated' });
+    this.hub.broadcast({ type: 'tv.names', names: this.approvedNicknames() });
+  }
+
+  publishNames(): void {
+    this.hub.broadcast({ type: 'tv.names', names: this.approvedNicknames() });
+  }
+
+  approvedNicknames(): string[] {
+    const party = this.partyId;
+    const rows = this.db
+      .prepare(
+        `SELECT u.nickname FROM users u
+         LEFT JOIN party_members pm ON pm.user_id = u.id AND pm.party_id = ?
+         WHERE coalesce(pm.status, 'approved') = 'approved' AND u.banned = 0
+         ORDER BY u.nickname COLLATE NOCASE`,
+      )
+      .all(party) as { nickname: string }[];
+    return rows.map((row) => row.nickname);
   }
 
   clearUserQueue(userId: string): void {

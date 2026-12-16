@@ -44,6 +44,7 @@ export class MembershipService {
       )
       .run(party.id, userId, status, now, status === 'approved' ? now : null);
     if (status === 'pending') this.broadcastApprovals();
+    this.queue.publishNames();
     return status;
   }
 
@@ -174,6 +175,7 @@ export class MembershipService {
     this.audit.write(actor.staffId, `member.${action}`, { userId, reason }, { actorType: 'staff', actorId: actor.staffId });
     this.hub.broadcast({ type: 'members.updated' }, 'staff');
     this.broadcastApprovals();
+    this.queue.publishNames();
   }
 
   approveAll(actor: Actor): number {

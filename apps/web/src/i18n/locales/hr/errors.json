@@ -1,4 +1,5 @@
 {
   "notApproved": "Čeka se odobrenje",
-  "stock": "Nema dovoljno na zalihi"
+  "stock": "Nema dovoljno na zalihi",
+  "nameBanned": "Ovo ime nije dopušteno, odaberi drugo"
 }

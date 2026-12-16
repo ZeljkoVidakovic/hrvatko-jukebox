@@ -269,6 +269,8 @@ export async function start(): Promise<void> {
         getPartyMode: () => settings.get('party_mode'),
         setPartyMode: (mode) => {
           settings.set('party_mode', mode);
+          if (mode === 'bar') settings.set('join_approval', 'on');
+          if (mode === 'personal') settings.set('join_approval', 'off');
           app.ctx.hub.broadcast({
             type: 'settings.updated',
             settingsPublic: {

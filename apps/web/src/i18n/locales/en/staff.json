@@ -31,7 +31,6 @@
   "tokensOn": "Song tokens",
   "sponsorsOn": "Sponsors",
   "grant": "Approve tokens",
-  "reject": "Reject",
   "price": "Price in cents",
   "stock": "Stock",
   "create": "Add",
@@ -139,5 +138,17 @@
   "bothPlaces": "Phones and TVs",
   "on": "On",
   "off": "Off",
-  "archive": "Remove"
+  "archive": "Remove",
+  "approveGuests": "Approve new guests",
+  "bannedNames": "Banned names",
+  "bannedExact": "Exact username",
+  "bannedContains": "Contains word/part",
+  "renameApprove": "Rename & approve",
+  "flagged": "Flagged name",
+  "welcomeTicker": "Names",
+  "tvShowNames": "Welcome ticker",
+  "guests": "Guests",
+  "importList": "Import list",
+  "exportList": "Export list",
+  "screenNames": "Names"
 }

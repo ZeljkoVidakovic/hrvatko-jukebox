@@ -1,4 +1,5 @@
 {
   "notApproved": "En attente d'approbation",
-  "stock": "Pas assez en stock"
+  "stock": "Pas assez en stock",
+  "nameBanned": "Ce nom n’est pas autorisé, choisissez-en un autre"
 }

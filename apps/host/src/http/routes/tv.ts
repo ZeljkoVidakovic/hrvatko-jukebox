@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { HostContext } from '../../context.js';
 import { currentParty } from '../../services/party.js';
 
-const SCREENS = ['queue', 'menu', 'sponsors', 'mixed'] as const;
+const SCREENS = ['queue', 'menu', 'sponsors', 'mixed', 'names'] as const;
 type TvScreen = (typeof SCREENS)[number];
 
 export function registerTvRoutes(app: FastifyInstance, ctx: HostContext): void {
@@ -16,7 +16,7 @@ export function registerTvRoutes(app: FastifyInstance, ctx: HostContext): void {
       })
       .parse(request.query);
     const stored = ctx.tvs.screenOf(query.tvId);
-    return tvPayload(ctx, query.screen || stored);
+    return tvPayload(ctx, query.screen || stored, query.tvId);
   });
   app.get('/api/admin/tv', { config: { auth: 'admin' } }, async () => tvPayload(ctx));
   app.get('/api/admin/tvs', { config: { auth: 'staff' } }, async () => ({
@@ -24,7 +24,9 @@ export function registerTvRoutes(app: FastifyInstance, ctx: HostContext): void {
     tvUrl: `${ctx.net.origin()}/tv`,
   }));
   app.patch('/api/admin/tvs/:id', { config: { auth: 'staff' } }, async (request) => {
-    const body = z.object({ name: z.string().max(80).optional(), screen: z.string().optional() }).parse(request.body);
+    const body = z
+      .object({ name: z.string().max(80).optional(), screen: z.string().optional(), showNames: z.boolean().optional() })
+      .parse(request.body);
     return ctx.tvs.patch((request.params as { id: string }).id, body);
   });
   app.post('/api/admin/tvs/:id/announce', { config: { auth: 'staff' } }, async (request) => {
@@ -53,12 +55,16 @@ export function registerTvRoutes(app: FastifyInstance, ctx: HostContext): void {
   });
 }
 
-function showFor(screen: string | undefined, saved: { nowPlaying: boolean; queue: boolean; qr: boolean; sponsors: boolean; products: boolean }) {
+function showFor(
+  screen: string | undefined,
+  saved: { nowPlaying: boolean; queue: boolean; qr: boolean; sponsors: boolean; products: boolean; names: boolean },
+) {
   const kind = screenKind(screen);
-  if (kind === 'queue') return { nowPlaying: true, queue: true, qr: true, sponsors: false, products: false };
-  if (kind === 'menu' || kind === 'promo') return { nowPlaying: true, queue: false, qr: false, sponsors: false, products: true };
-  if (kind === 'sponsors') return { nowPlaying: false, queue: false, qr: true, sponsors: true, products: false };
-  if (kind === 'mixed') return { nowPlaying: true, queue: true, qr: true, sponsors: true, products: true };
+  if (kind === 'queue') return { nowPlaying: true, queue: true, qr: true, sponsors: false, products: false, names: true };
+  if (kind === 'menu' || kind === 'promo') return { nowPlaying: true, queue: false, qr: false, sponsors: false, products: true, names: false };
+  if (kind === 'sponsors') return { nowPlaying: false, queue: false, qr: true, sponsors: true, products: false, names: false };
+  if (kind === 'mixed') return { nowPlaying: true, queue: true, qr: true, sponsors: true, products: true, names: true };
+  if (kind === 'names') return { nowPlaying: false, queue: false, qr: true, sponsors: false, products: false, names: true };
   return saved;
 }
 
@@ -69,7 +75,7 @@ function screenKind(screen: string | undefined): TvScreen | 'promo' | undefined 
   return undefined;
 }
 
-async function tvPayload(ctx: HostContext, screen?: string) {
+async function tvPayload(ctx: HostContext, screen?: string, tvId?: string) {
   const queue = ctx.queue.list();
   const venue = ctx.events.publicVenue();
   const event = ctx.events.publicEvent();
@@ -97,8 +103,13 @@ async function tvPayload(ctx: HostContext, screen?: string) {
     qr: ctx.settings.get('tv_show_qr'),
     sponsors: ctx.settings.get('tv_show_sponsors'),
     products: ctx.settings.get('tv_show_products'),
+    names: ctx.settings.get('tv_show_names'),
   };
   const show = showFor(screen, saved);
+  if (tvId) {
+    const row = ctx.tvs.list().find((item) => item.id === tvId);
+    if (row && row.showNames === false) show.names = false;
+  }
   const screens = await Promise.all(
     SCREENS.map(async (id) => {
       const url = `${ctx.net.origin()}/tv?screen=${id}`;
@@ -122,6 +133,7 @@ async function tvPayload(ctx: HostContext, screen?: string) {
     sponsors: show.sponsors ? ctx.sponsors.forScreen() : [],
     highlights: show.products ? highlights : [],
     rotationSeconds: ctx.settings.get('sponsor_rotation_seconds'),
+    guests: show.names ? ctx.queue.approvedNicknames() : [],
     show,
   };
 }

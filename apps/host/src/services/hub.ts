@@ -26,6 +26,7 @@ const TV_TYPES = new Set([
   'tv.hello',
   'tv.screen',
   'tv.announce',
+  'tv.names',
 ]);
 
 export class LiveHub {
