@@ -157,5 +157,11 @@
   "castNeedsId": "Ajoutez un identifiant Cast dans Réglages pour afficher le bouton Cast.",
   "dlnaOnly": "Cette TV peut lire la musique, pas l’écran TV.",
   "playOnTv": "Lire la musique sur cette TV",
-  "castAppId": "ID d’application Google Cast"
+  "castAppId": "ID d’application Google Cast",
+  "radio": "Radio",
+  "autoplayEmpty": "Quand la file est vide",
+  "autoplaySilence": "Silence",
+  "autoplayRadio": "Lire la radio (station favorite)",
+  "autoplayShuffle": "Mélanger la bibliothèque",
+  "allowNas": "Autoriser l’import depuis votre NAS"
 }

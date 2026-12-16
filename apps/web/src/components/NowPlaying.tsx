@@ -28,6 +28,7 @@ export function NowPlaying() {
   const [listen, setListen] = useState(false);
   const [phoneVolume, setPhoneVolume] = useState(1);
   const [playOn, setPlayOn] = useState<'pc' | 'phone' | 'both'>('pc');
+  const [favourites, setFavourites] = useState<{ id: number; name: string }[]>([]);
   const trackId = playback?.trackId;
   const { t } = useI18n();
 
@@ -106,6 +107,13 @@ export function NowPlaying() {
   }, [listen, playback]);
 
   const controlClass = 'min-h-12 min-w-12 rounded-full bg-stone-800 px-3 text-sm';
+  useEffect(() => {
+    if (!isAdmin) return;
+    void api<{ stations: { id: number; name: string }[] }>('/api/admin/radio/stations?favorites=1&limit=8')
+      .then((data) => setFavourites(data.stations))
+      .catch(() => undefined);
+  }, [isAdmin]);
+
   const playOnChoice = (next: 'pc' | 'phone' | 'both') => {
     setPlayOn(next);
     setListen(next !== 'pc');
@@ -179,6 +187,31 @@ export function NowPlaying() {
           <button type="button" className={controlClass} onClick={() => void nudge(10_000)}>
             {t('forward')}
           </button>
+          <button
+            type="button"
+            className={controlClass}
+            onClick={() => {
+              const first = favourites[0];
+              if (first) void api('/api/admin/radio/play', { method: 'POST', body: JSON.stringify({ stationId: first.id }) });
+            }}
+          >
+            {t('radio')}
+          </button>
+        </div>
+      ) : null}
+      {isAdmin && favourites.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <span className="self-center text-sm text-amber-100/70">{t('favouriteStations')}</span>
+          {favourites.map((station) => (
+            <button
+              key={station.id}
+              type="button"
+              className="min-h-12 rounded-full bg-stone-800 px-3 text-sm"
+              onClick={() => void api('/api/admin/radio/play', { method: 'POST', body: JSON.stringify({ stationId: station.id }) })}
+            >
+              {station.name}
+            </button>
+          ))}
         </div>
       ) : null}
       <label className="mt-3 flex min-h-12 flex-wrap items-center gap-3 text-sm text-amber-100/70">

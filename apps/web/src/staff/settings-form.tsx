@@ -39,6 +39,10 @@ type Settings = {
   dataDir: string;
   backupsDir: string;
   castAppId?: string;
+  autoplayWhenEmpty?: 'off' | 'shuffle_library' | 'radio';
+  importMaxBytes?: number;
+  importMaxFiles?: number;
+  importAllowNas?: boolean;
 };
 
 function errText(error: unknown, fallback: string): string {
@@ -106,6 +110,10 @@ export function SettingsForm() {
       guestsCanQueue: flag('guestsCanQueue', true),
       guestsCanSkip: flag('guestsCanSkip', true),
       joinApproval: flag('joinApproval', loaded!.joinApproval ?? 'off'),
+      autoplayWhenEmpty: flag('autoplayWhenEmpty', loaded!.autoplayWhenEmpty ?? 'off'),
+      importAllowNas: flag('importAllowNas', loaded!.importAllowNas ?? false),
+      importMaxFiles: loaded!.importMaxFiles,
+      importMaxBytes: loaded!.importMaxBytes,
       tvShowNames: flag('tvShowNames', true),
       perUserLimit: limit === '' ? loaded!.perUserLimit : limit === '0' ? null : Number(limit),
       applyLimitToEvent: applyNow,
@@ -175,6 +183,28 @@ export function SettingsForm() {
           onChange={(event) => setFlags({ ...flags, joinApproval: event.target.checked ? 'on' : 'off' })}
         />
         {t('staff.approveGuests')}
+      </label>
+      <label className="flex flex-col gap-1 text-sm">
+        {t('staff.autoplayEmpty')}
+        <select
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
+          value={flag('autoplayWhenEmpty', loaded.autoplayWhenEmpty ?? 'off')}
+          onChange={(event) =>
+            setFlags({ ...flags, autoplayWhenEmpty: event.target.value as Settings['autoplayWhenEmpty'] })
+          }
+        >
+          <option value="off">{t('staff.autoplaySilence')}</option>
+          <option value="radio">{t('staff.autoplayRadio')}</option>
+          <option value="shuffle_library">{t('staff.autoplayShuffle')}</option>
+        </select>
+      </label>
+      <label className="flex min-h-12 items-center gap-2">
+        <input
+          type="checkbox"
+          checked={flag('importAllowNas', loaded.importAllowNas ?? false)}
+          onChange={(event) => setFlags({ ...flags, importAllowNas: event.target.checked })}
+        />
+        {t('staff.allowNas')}
       </label>
       <label className="flex flex-col gap-1 text-sm">
         {t('staff.library')}

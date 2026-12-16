@@ -157,5 +157,11 @@
   "castNeedsId": "Dodaj Cast App ID u postavkama da se vidi gumb Cast.",
   "dlnaOnly": "Ovaj TV može svirati glazbu, ne i TV ekran.",
   "playOnTv": "Sviraj glazbu na ovom TV-u",
-  "castAppId": "Google Cast App ID"
+  "castAppId": "Google Cast App ID",
+  "radio": "Radio",
+  "autoplayEmpty": "Kad je red prazan",
+  "autoplaySilence": "Tišina",
+  "autoplayRadio": "Sviraj radio (omiljena postaja)",
+  "autoplayShuffle": "Izmiješaj katalog",
+  "allowNas": "Dopusti uvoz s NAS-a"
 }

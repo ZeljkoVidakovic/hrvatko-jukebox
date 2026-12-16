@@ -231,6 +231,7 @@ export function HelpPanel() {
       <p className="text-sm text-amber-100/70">{t('bannedNamesHelp')}</p>
       <p className="text-sm text-amber-100/70">{t('addTvHelp')}</p>
       <p className="text-sm text-amber-100/70">{t('addressHelp')}</p>
+      <p className="text-sm text-amber-100/70">{t('importRights')}</p>
       <ul className="flex flex-col gap-2">
         {messages.map((message) => (
           <li key={message.id} className="rounded-xl bg-stone-900 px-3 py-2">

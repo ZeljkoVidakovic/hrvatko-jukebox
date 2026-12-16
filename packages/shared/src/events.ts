@@ -172,4 +172,16 @@ export type ServerMessage =
   | { type: 'tv.screen'; screen: string }
   | { type: 'tv.announce'; text: string; until: number; image?: string | null }
   | { type: 'tv.names'; names: string[] }
-  | { type: 'user.renamed'; nickname: string };
+  | { type: 'user.renamed'; nickname: string }
+  | {
+      type: 'import.progress';
+      jobId: string;
+      status: string;
+      found: number;
+      downloaded: number;
+      skipped: number;
+      failed: number;
+      folder: string;
+      summary?: string | null;
+      error?: string | null;
+    };

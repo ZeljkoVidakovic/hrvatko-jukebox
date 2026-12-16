@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { adminToken, staffToken } from '../api';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/button';
+import { RadioPanel } from '../radio/RadioPanel';
 import {
   BannedNamesPanel,
   FloorPanel,
@@ -17,6 +18,7 @@ import {
 
 const NAV = [
   ['music', 'staff.musicQueue'],
+  ['radio', 'staff.radio'],
   ['guests', 'staff.guests'],
   ['menu', 'staff.menuPromo'],
   ['sponsors', 'staff.sponsorsAds'],
@@ -53,6 +55,7 @@ export function AdminShell({ music }: { music: ReactNode }) {
         </nav>
       ) : null}
       {section === 'music' || !authed ? music : null}
+      {authed && section === 'radio' ? <RadioPanel /> : null}
       {authed && section === 'guests' ? (
         <div className="flex flex-col gap-8">
           <PendingGuests badge />

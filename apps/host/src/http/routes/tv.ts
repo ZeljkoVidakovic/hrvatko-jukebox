@@ -168,6 +168,7 @@ async function tvPayload(ctx: HostContext, screen?: string, tvId?: string) {
     highlights: show.products ? highlights : [],
     rotationSeconds: ctx.settings.get('sponsor_rotation_seconds'),
     guests: show.names ? ctx.queue.approvedNicknames() : [],
+    radio: ctx.settings.get('player_mode') === 'radio' ? ctx.radio.now('tv') : null,
     show,
   };
 }

@@ -118,6 +118,16 @@ const en = {
   useFolder: 'Use this folder',
   hasAudio: 'audio',
   passwordFromEarlier: 'An admin password already exists from an earlier install',
+  importFromLink: 'Import from link',
+  importFolder: 'New folder name',
+  importHelp: 'Paste a link to an audio file, a zip of audio, or a page that lists audio files.',
+  importRights: 'Only import music you have the right to use.',
+  importStart: 'Import',
+  autoplayEmpty: 'When the queue is empty',
+  autoplaySilence: 'Silence',
+  autoplayRadio: 'Play radio (favourite station)',
+  autoplayShuffle: 'Shuffle library',
+  favouriteStations: 'Favourite stations',
 } as const;
 
 const hr: { [K in keyof typeof en]: string } = {
@@ -240,6 +250,16 @@ const hr: { [K in keyof typeof en]: string } = {
   useFolder: 'Koristi ovu mapu',
   hasAudio: 'glazba',
   passwordFromEarlier: 'Administratorska lozinka već postoji s ranije instalacije',
+  importFromLink: 'Uvoz s poveznice',
+  importFolder: 'Ime nove mape',
+  importHelp: 'Zalijepi poveznicu na audio datoteku, zip s audio datotekama ili stranicu s popisom pjesama.',
+  importRights: 'Uvozi samo glazbu za koju imaš pravo korištenja.',
+  importStart: 'Uvezi',
+  autoplayEmpty: 'Kad je red prazan',
+  autoplaySilence: 'Tišina',
+  autoplayRadio: 'Sviraj radio (omiljena postaja)',
+  autoplayShuffle: 'Izmiješaj katalog',
+  favouriteStations: 'Omiljene postaje',
 };
 
 export type MessageKey = keyof typeof en;

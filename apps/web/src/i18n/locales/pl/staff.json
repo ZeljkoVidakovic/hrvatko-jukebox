@@ -157,5 +157,11 @@
   "castNeedsId": "Dodaj Cast App ID w ustawieniach, aby pokazać przycisk Cast.",
   "dlnaOnly": "Ten telewizor odtworzy muzykę, ale nie ekran TV.",
   "playOnTv": "Odtwórz muzykę na tym TV",
-  "castAppId": "Google Cast App ID"
+  "castAppId": "Google Cast App ID",
+  "radio": "Radio",
+  "autoplayEmpty": "Gdy kolejka jest pusta",
+  "autoplaySilence": "Cisza",
+  "autoplayRadio": "Odtwarzaj radio (ulubiona stacja)",
+  "autoplayShuffle": "Losuj bibliotekę",
+  "allowNas": "Zezwól na import z NAS"
 }

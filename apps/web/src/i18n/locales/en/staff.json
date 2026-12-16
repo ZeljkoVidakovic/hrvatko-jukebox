@@ -157,5 +157,11 @@
   "castNeedsId": "Add a Cast App ID in Settings to show the Cast button.",
   "dlnaOnly": "This TV can play music, not the TV screen.",
   "playOnTv": "Play music on this TV",
-  "castAppId": "Google Cast App ID"
+  "castAppId": "Google Cast App ID",
+  "radio": "Radio",
+  "autoplayEmpty": "When the queue is empty",
+  "autoplaySilence": "Silence",
+  "autoplayRadio": "Play radio (favourite station)",
+  "autoplayShuffle": "Shuffle library",
+  "allowNas": "Allow import from your NAS"
 }

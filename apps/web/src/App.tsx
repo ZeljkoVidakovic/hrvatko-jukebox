@@ -416,7 +416,7 @@ function PartySettings() {
   const [mode, setMode] = useState<PartyMode>('party');
   const [uploads, setUploads] = useState(true);
   const [https, setHttps] = useState(false);
-  const [autoplay, setAutoplay] = useState(false);
+  const [autoplay, setAutoplay] = useState<'off' | 'shuffle_library' | 'radio'>('off');
   const [guestsCanAdd, setGuestsCanAdd] = useState(true);
   const [limitLocked, setLimitLocked] = useState(false);
   const [applyNow, setApplyNow] = useState(false);
@@ -435,7 +435,11 @@ function PartySettings() {
       setLimit(settings.perUserLimit == null ? '' : String(settings.perUserLimit));
       setUploads(settings.allowGuestUploads);
       setHttps(settings.httpsEnabled);
-      setAutoplay(settings.autoplayWhenEmpty !== 'off');
+      setAutoplay(
+        settings.autoplayWhenEmpty === 'radio' || settings.autoplayWhenEmpty === 'shuffle_library'
+          ? settings.autoplayWhenEmpty
+          : 'off',
+      );
       setGuestsCanAdd(settings.guestsCanQueue);
       setLimitLocked(settings.limitLockedByEvent);
     }).catch(() => undefined);
@@ -471,8 +475,17 @@ function PartySettings() {
         <label className="flex min-h-12 items-center gap-2 text-sm">
           <input type="checkbox" checked={https} onChange={(event) => setHttps(event.target.checked)} /> {t('jukebox.https')}
         </label>
-        <label className="flex min-h-12 items-center gap-2 text-sm">
-          <input type="checkbox" checked={autoplay} onChange={(event) => setAutoplay(event.target.checked)} /> {t('jukebox.autoplay')}
+        <label className="flex min-h-12 min-w-0 flex-1 flex-col gap-1 text-sm">
+          {t('jukebox.autoplay')}
+          <select
+            className="min-h-12 rounded-lg bg-stone-900 px-2"
+            value={autoplay}
+            onChange={(event) => setAutoplay(event.target.value as 'off' | 'shuffle_library' | 'radio')}
+          >
+            <option value="off">{t('autoplaySilence')}</option>
+            <option value="radio">{t('autoplayRadio')}</option>
+            <option value="shuffle_library">{t('autoplayShuffle')}</option>
+          </select>
         </label>
         <button
           type="button"
@@ -486,7 +499,7 @@ function PartySettings() {
                 queueMode: 'fair',
                 allowGuestUploads: uploads,
                 httpsEnabled: https,
-                autoplayWhenEmpty: autoplay ? 'shuffle_library' : 'off',
+                autoplayWhenEmpty: autoplay,
                 guestsCanQueue: guestsCanAdd,
                 applyLimitToEvent: applyNow,
               }),
@@ -602,6 +615,8 @@ function AdminLibrary() {
   const [folder, setFolder] = useState('');
   const [progress, setProgress] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [importUrl, setImportUrl] = useState('');
+  const [importFolder, setImportFolder] = useState('');
 
   async function refresh() {
     const data = await api<{ roots: LibraryRoot[] }>('/api/admin/library/roots');
@@ -661,6 +676,62 @@ function AdminLibrary() {
       <button type="button" className="self-start rounded-xl bg-stone-800 px-4 py-2" onClick={() => void rescan()}>
         {t('staff.rescan')}
       </button>
+      <form
+        className="flex min-w-0 flex-col gap-2 rounded-2xl border border-amber-200/15 p-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setError(null);
+          void api<{ id: string; folder: string; status: string }>(
+            '/api/admin/library/import',
+            { method: 'POST', body: JSON.stringify({ url: importUrl, folderName: importFolder || undefined }) },
+          )
+            .then(async (job) => {
+              setProgress(t('importStart'));
+              for (let i = 0; i < 80; i += 1) {
+                const snap = await api<{
+                  status: string;
+                  downloaded: number;
+                  skipped: number;
+                  failed: number;
+                  folder: string;
+                  summary: string | null;
+                  error: string | null;
+                }>(`/api/admin/library/import/${job.id}`);
+                setProgress(
+                  snap.summary ||
+                    `${snap.status} · ${snap.downloaded} in ${snap.folder}` +
+                      (snap.error ? ` · ${snap.error}` : ''),
+                );
+                if (snap.status !== 'running') {
+                  await refresh();
+                  return;
+                }
+                await new Promise((resolve) => setTimeout(resolve, 400));
+              }
+            })
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : t('importStart')));
+        }}
+      >
+        <h3 className="text-sm font-medium">{t('importFromLink')}</h3>
+        <p className="text-sm text-amber-100/70">{t('importHelp')}</p>
+        <p className="text-sm text-amber-100/70">{t('importRights')}</p>
+        <input
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
+          placeholder="https://"
+          value={importUrl}
+          onChange={(event) => setImportUrl(event.target.value)}
+          required
+        />
+        <input
+          className="min-h-12 rounded-xl bg-stone-900 px-3"
+          placeholder={t('importFolder')}
+          value={importFolder}
+          onChange={(event) => setImportFolder(event.target.value)}
+        />
+        <button type="submit" className="self-start min-h-12 rounded-xl bg-amber-500 px-4 text-stone-950">
+          {t('importStart')}
+        </button>
+      </form>
       <p className="text-sm text-amber-100/70">{progress}</p>
       <ul className="flex flex-col gap-2">
         {roots.map((root) => (
@@ -872,6 +943,18 @@ function Join({ onDone }: { onDone: () => void }) {
       })
       .catch(() => undefined);
   }, [joinToken, onHost]);
+
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setInterval(() => {
+      void api<{ status: string }>('/api/join-status')
+        .then((data) => {
+          if (data.status === 'approved') onDone();
+        })
+        .catch(() => undefined);
+    }, 800);
+    return () => window.clearInterval(timer);
+  }, [pending, onDone]);
 
   if (pending) {
     return (

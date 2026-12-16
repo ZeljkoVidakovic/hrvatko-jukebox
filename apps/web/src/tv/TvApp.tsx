@@ -34,6 +34,7 @@ interface TvPayload {
   highlights: { id: number; name: Record<string, string>; effectiveMinor: number; image: string | null }[];
   rotationSeconds: number;
   guests?: string[];
+  radio?: { playerMode?: string; station?: { name: string } | null; icyTitle?: string | null } | null;
   show: { nowPlaying: boolean; queue: boolean; qr: boolean; sponsors: boolean; products: boolean; names?: boolean };
 }
 
@@ -166,7 +167,10 @@ export function TvApp() {
   const duration = playback?.durationMs || 0;
   const position = playback?.positionMs ?? 0;
   const ratio = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
-  const track = data.nowPlaying?.track;
+  const radio = data.radio?.playerMode === 'radio' ? data.radio : null;
+  const track = radio
+    ? { title: `Radio: ${radio.station?.name || ''}`.trim(), artist: radio.icyTitle || '', artHash: null }
+    : data.nowPlaying?.track;
   const cards: TvCard[] = [
     ...(data.show.sponsors
       ? data.sponsors.map((item) => ({ key: `s${item.id}`, title: item.name, image: item.image, price: '' }))

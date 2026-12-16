@@ -7,7 +7,7 @@
 
 #define AppName "Hrvatko Jukebox"
 #ifndef AppVersion
-  #define AppVersion "0.5.0"
+  #define AppVersion "0.6.0"
 #endif
 
 [Setup]

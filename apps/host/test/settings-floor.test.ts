@@ -74,6 +74,12 @@ describe('settings and floor plan', () => {
     expect(menu.statusCode).toBe(200);
     expect(menu.json().show.products).toBe(true);
     expect(menu.json().show.queue).toBe(false);
-    expect(menu.json().screens.map((item: { id: string }) => item.id)).toEqual(['queue', 'menu', 'sponsors', 'mixed']);
+    expect(menu.json().screens.map((item: { id: string }) => item.id)).toEqual([
+      'queue',
+      'menu',
+      'sponsors',
+      'mixed',
+      'names',
+    ]);
   });
 });

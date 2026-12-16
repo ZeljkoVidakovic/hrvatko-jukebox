@@ -121,6 +121,9 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
       guestsCanQueue: 'guests_can_queue',
       guestsCanSkip: 'guests_can_skip',
     };
+    if (body.importMaxBytes != null) ctx.settings.setRaw('import_max_bytes', body.importMaxBytes);
+    if (body.importMaxFiles != null) ctx.settings.setRaw('import_max_files', body.importMaxFiles);
+    if (body.importAllowNas != null) ctx.settings.setRaw('import_allow_nas', body.importAllowNas);
     for (const [field, key] of Object.entries(map)) {
       if (field in body) ctx.settings.set(key, body[field as keyof typeof body] as Settings[SettingKey]);
     }
@@ -352,6 +355,9 @@ function settingsView(ctx: HostContext) {
     guestsCanSkip: ctx.settings.get('guests_can_skip'),
     tvShowNames: ctx.settings.get('tv_show_names'),
     castAppId: ctx.settings.raw('cast_app_id') || '',
+    importMaxBytes: Number(ctx.settings.raw('import_max_bytes')) || 2 * 1024 * 1024 * 1024,
+    importMaxFiles: Number(ctx.settings.raw('import_max_files')) || 500,
+    importAllowNas: (ctx.settings.raw('import_allow_nas') as unknown) === true || ctx.settings.raw('import_allow_nas') === 'true',
     uploadsRoot: ctx.settings.raw('uploads_root_path'),
     dataDir: ctx.paths.dataDir,
     backupsDir: ctx.paths.backupsDir,

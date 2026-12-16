@@ -7,6 +7,8 @@ export function registerPlayerRoutes(app: FastifyInstance, ctx: HostContext): vo
     ...ctx.player.view(),
     pid: ctx.player.pid(),
     available: ctx.player.available,
+    lastLoadfile: ctx.player.lastReplaceLoadfile ?? ctx.player.lastLoadfile,
+    mpvVersion: ctx.player.mpvVersion,
   }));
 
   app.post('/api/admin/player/play', { config: { auth: 'admin' } }, async () => {

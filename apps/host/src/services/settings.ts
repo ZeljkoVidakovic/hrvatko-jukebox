@@ -22,7 +22,7 @@ export interface Settings {
   current_station_id: number | null;
   radio_auto_return: 'off' | 'queue_len';
   radio_auto_return_n: number;
-  autoplay_when_empty: 'off' | 'shuffle_library';
+  autoplay_when_empty: 'off' | 'shuffle_library' | 'radio';
   join_locked: boolean;
   listen_port: number;
   admin_lan_access: boolean;

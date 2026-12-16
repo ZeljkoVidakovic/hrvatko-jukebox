@@ -157,5 +157,11 @@
   "castNeedsId": "Tragen Sie in den Einstellungen eine Cast-App-ID ein, damit die Cast-Schaltfläche erscheint.",
   "dlnaOnly": "Dieser TV kann Musik abspielen, nicht die TV-Ansicht.",
   "playOnTv": "Musik auf diesem TV spielen",
-  "castAppId": "Google-Cast-App-ID"
+  "castAppId": "Google-Cast-App-ID",
+  "radio": "Radio",
+  "autoplayEmpty": "Wenn die Warteschlange leer ist",
+  "autoplaySilence": "Stille",
+  "autoplayRadio": "Radio spielen (Lieblingssender)",
+  "autoplayShuffle": "Bibliothek mischen",
+  "allowNas": "Import vom eigenen NAS erlauben"
 }
