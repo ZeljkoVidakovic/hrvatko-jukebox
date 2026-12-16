@@ -39,7 +39,7 @@ export function classifyMdns(service: string): DiscoveredKind {
 export function discoveredFromSsdp(headers: Record<string, string>): DiscoveredTv | null {
   const location = headers.location;
   if (!location) return null;
-  let host = '';
+  let host: string;
   try {
     host = new URL(location).hostname;
   } catch {
