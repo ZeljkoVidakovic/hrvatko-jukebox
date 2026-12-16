@@ -1,7 +1,7 @@
 import websocket from '@fastify/websocket';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
-import type { HostContext } from '../context.js';
+import { publicSettings, type HostContext } from '../context.js';
 import type { LiveClient } from '../services/hub.js';
 
 export async function registerWebsocket(app: FastifyInstance, ctx: HostContext): Promise<void> {
@@ -24,19 +24,28 @@ export async function registerWebsocket(app: FastifyInstance, ctx: HostContext):
     clearInterval(beat);
   });
 
-  app.get('/ws', { websocket: true, config: { auth: 'public' } }, (socket: WebSocket) => {
+  app.get('/ws', { websocket: true, config: { auth: 'public' } }, (socket: WebSocket, request: FastifyRequest) => {
     const alive = socket as WebSocket & { isAlive?: boolean };
     alive.isAlive = true;
+    let client: LiveClient | null = null;
     socket.on('pong', () => {
       alive.isAlive = true;
+      if (client?.tvId) ctx.tvs.touch(client.tvId, request.ip);
     });
-    let client: LiveClient | null = null;
     const timer = setTimeout(() => {
       if (!client) socket.close();
     }, 5000);
     socket.once('message', (raw) => {
       clearTimeout(timer);
-      let message: { type?: string; role?: string; userToken?: string; adminToken?: string; staffToken?: string };
+      let message: {
+        type?: string;
+        role?: string;
+        userToken?: string;
+        adminToken?: string;
+        staffToken?: string;
+        tvId?: string;
+        name?: string;
+      };
       try {
         message = JSON.parse(String(raw)) as typeof message;
       } catch {
@@ -48,6 +57,13 @@ export async function registerWebsocket(app: FastifyInstance, ctx: HostContext):
         return;
       }
       if (message.role === 'tv') {
+        const tvId = message.tvId?.trim() || crypto.randomUUID();
+        const row = ctx.tvs.upsert({
+          id: tvId,
+          name: message.name,
+          userAgent: request.headers['user-agent'],
+          ip: request.ip,
+        });
         client = {
           socket,
           isAdmin: false,
@@ -56,8 +72,18 @@ export async function registerWebsocket(app: FastifyInstance, ctx: HostContext):
           restricted: false,
           tableSessionId: null,
           tv: true,
+          tvId: row.id,
         };
         ctx.hub.add(client);
+        socket.send(
+          JSON.stringify({
+            type: 'tv.hello',
+            id: row.id,
+            name: row.name,
+            code: row.pairing_code,
+            screen: row.screen,
+          }),
+        );
         sendSnapshot(ctx, socket, null);
         return;
       }
@@ -102,12 +128,7 @@ function sendSnapshot(ctx: HostContext, socket: WebSocket, userId: string | null
       rev: queue.rev,
       queue,
       playback: ctx.player.view(),
-      settingsPublic: {
-        partyMode: ctx.settings.get('party_mode'),
-        joinLocked: ctx.settings.get('join_locked'),
-        skipEnabled: ctx.settings.get('queue_skip_enabled') && ctx.settings.get('queue_skip_price_minor') > 0,
-        skipPriceMinor: ctx.settings.get('queue_skip_price_minor'),
-      },
+      settingsPublic: publicSettings(ctx),
       quota: userId ? ctx.queue.quota(userId) : null,
     }),
   );

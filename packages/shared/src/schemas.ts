@@ -4,9 +4,11 @@ export const helloResponseSchema = z.object({
   hostId: z.string().min(1),
   name: z.string(),
   version: z.string(),
-  partyMode: z.enum(['personal', 'party']),
+  partyMode: z.enum(['personal', 'party', 'bar']),
   joinLocked: z.boolean(),
   setupRequired: z.boolean(),
+  guestsCanQueue: z.boolean().optional(),
+  tokensEnabled: z.boolean().optional(),
 });
 
 export const joinBodySchema = z.object({
@@ -30,7 +32,7 @@ export const passwordChangeSchema = z.object({
 export const setupBodySchema = z.object({
   password: z.string().min(8).max(200),
   musicPath: z.string().min(1).optional(),
-  partyMode: z.enum(['personal', 'party']).optional(),
+  partyMode: z.enum(['personal', 'party', 'bar']).optional(),
   venueName: z.string().trim().min(1).max(80).optional(),
 });
 
@@ -70,7 +72,8 @@ export const rootBodySchema = z.object({
 
 export const settingsPatchSchema = z
   .object({
-    partyMode: z.enum(['personal', 'party']).optional(),
+    partyMode: z.enum(['personal', 'party', 'bar']).optional(),
+    applyLimitToEvent: z.boolean().optional(),
     perUserLimit: z.number().int().min(0).max(100).nullable().optional(),
     allowDuplicates: z.boolean().optional(),
     replayCooldownMin: z.number().int().min(0).max(24 * 60).optional(),

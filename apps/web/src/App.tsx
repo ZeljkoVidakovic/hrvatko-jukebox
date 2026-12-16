@@ -1,5 +1,8 @@
-import type { HelloResponse } from '@hrvatko-jukebox/shared';
+import type { HelloResponse, PartyMode } from '@hrvatko-jukebox/shared';
 import { parseJoinUrl } from '@hrvatko-jukebox/shared';
+import { FolderPicker } from './components/FolderPicker';
+import { ModeSwitch } from './components/ModeSwitch';
+import { AdminShell } from './staff/AdminShell';
 import { useEffect, useState } from 'react';
 import { absoluteUrl, adminToken, api, apiBase, userToken, type LibraryRoot, type Track } from './api';
 import { BrowserBridge } from './bridge/client';
@@ -22,6 +25,9 @@ export function App() {
   const [joined, setJoined] = useState(() => Boolean(userToken()));
   const connect = useJukebox((state) => state.connect);
   const isAdmin = useJukebox((state) => state.isAdmin);
+  const partyMode = useJukebox((state) => state.partyMode);
+  const tokensEnabled = useJukebox((state) => state.tokensEnabled);
+  const guestsCanQueue = useJukebox((state) => state.guestsCanQueue);
   const radioMode = useJukebox((state) => state.radioMode);
   const radioName = useJukebox((state) => state.radioName);
   const radioIcy = useJukebox((state) => state.radioIcy);
@@ -29,13 +35,28 @@ export function App() {
 
   useEffect(() => {
     api<HelloResponse>('/api/hello')
-      .then(setHello)
+      .then((data) => {
+        setHello(data);
+        useJukebox.setState({
+          partyMode: data.partyMode,
+          guestsCanQueue: data.guestsCanQueue ?? true,
+          tokensEnabled: data.tokensEnabled ?? false,
+        });
+      })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : t('hostUnreachable')));
   }, []);
 
   useEffect(() => {
     if (joined && !hello?.setupRequired) connect();
   }, [connect, joined, hello]);
+
+  useEffect(() => {
+    const allowed: Tab[] = ['library', 'folders', 'upload', 'help'];
+    if (partyMode === 'bar') allowed.push('menu', 'table');
+    if (partyMode === 'bar' || tokensEnabled) allowed.push('tokens');
+    if (isAdmin || adminToken()) allowed.push('radio', 'admin');
+    if (!allowed.includes(tab)) setTab('library');
+  }, [tab, partyMode, tokensEnabled, isAdmin]);
 
   if (isNativeApp() && !apiBase()) {
     return <Welcome onReady={() => window.location.reload()} />;
@@ -50,8 +71,14 @@ export function App() {
     return <Join onDone={() => setJoined(true)} />;
   }
 
+  const tabs: Tab[] = ['library'];
+  if (partyMode === 'bar') tabs.push('menu', 'table');
+  if (partyMode === 'bar' || tokensEnabled) tabs.push('tokens');
+  tabs.push('folders', 'upload', 'help');
+  if (isAdmin || adminToken()) tabs.push('radio', 'admin');
+
   return (
-    <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 py-6 pb-28">
+    <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col overflow-x-hidden px-4 py-6 pb-28">
       <Toaster />
       <header className="mb-5 flex items-end justify-between gap-4">
         <div>
@@ -86,18 +113,21 @@ export function App() {
           </p>
         </div>
       </header>
-      <nav className="mb-4 flex gap-2">
-        {(['library', 'menu', 'table', 'tokens', 'folders', 'upload', 'help', ...(isAdmin || adminToken() ? (['radio', 'admin'] as const) : [])] as Tab[]).map((item) => (
+      <nav className="mb-4 flex gap-2 overflow-x-auto overscroll-x-contain pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {tabs.map((item) => (
           <button
             key={item}
             type="button"
-            className={`min-h-12 rounded-full px-4 text-sm ${tab === item ? 'bg-amber-500 text-stone-950' : 'bg-amber-950/50 text-amber-100'}`}
+            className={`min-h-12 shrink-0 rounded-full px-4 text-sm ${tab === item ? 'bg-amber-500 text-stone-950' : 'bg-amber-950/50 text-amber-100'}`}
             onClick={() => setTab(item)}
           >
             {t(item)}
           </button>
         ))}
       </nav>
+      {!guestsCanQueue && !isAdmin ? (
+        <p className="mb-4 rounded-xl bg-amber-950/60 px-3 py-2 text-sm text-amber-100">{t('guestsLocked')}</p>
+      ) : null}
       <Announcements />
       {tab === 'library' ? <LibrarySearch /> : null}
       {tab === 'folders' ? <Folders /> : null}
@@ -114,11 +144,15 @@ export function App() {
       ) : null}
       {tab === 'radio' ? <RadioPanel /> : null}
       {tab === 'admin' ? (
-        <>
-          <PartySettings />
-          <OutputPanel />
-          <AdminLibrary />
-        </>
+        <AdminShell
+          music={
+            <>
+              <PartySettings />
+              <OutputPanel />
+              <AdminLibrary />
+            </>
+          }
+        />
       ) : null}
       <AdminLogin />
       <SponsorBar />
@@ -264,13 +298,15 @@ function AddButton({ trackId }: { trackId: number }) {
   const { t } = useI18n();
   const add = useJukebox((state) => state.add);
   const remaining = useJukebox((state) => state.quota?.remaining);
+  const guestsCanQueue = useJukebox((state) => state.guestsCanQueue);
+  const isAdmin = useJukebox((state) => state.isAdmin);
   const [note, setNote] = useState('');
-  const blocked = remaining === 0;
+  const blocked = remaining === 0 || (!guestsCanQueue && !isAdmin);
   return (
     <button
       type="button"
       disabled={blocked}
-      className="min-h-12 rounded-full bg-amber-500/90 px-4 text-sm font-medium text-stone-950 disabled:opacity-40"
+      className="min-h-12 shrink-0 rounded-full bg-amber-500/90 px-4 text-sm font-medium text-stone-950 disabled:opacity-40"
       onClick={() =>
         void add(trackId)
           .then(() => setNote(t('added')))
@@ -377,34 +413,57 @@ function Folders() {
 function PartySettings() {
   const { t } = useI18n();
   const [limit, setLimit] = useState('1');
-  const [mode, setMode] = useState<'personal' | 'party'>('party');
+  const [mode, setMode] = useState<PartyMode>('party');
   const [uploads, setUploads] = useState(true);
   const [https, setHttps] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
+  const [guestsCanAdd, setGuestsCanAdd] = useState(true);
+  const [limitLocked, setLimitLocked] = useState(false);
+  const [applyNow, setApplyNow] = useState(false);
   const [note, setNote] = useState('');
   useEffect(() => {
     void api<{
-      partyMode: 'personal' | 'party';
+      partyMode: PartyMode;
       perUserLimit: number | null;
       allowGuestUploads: boolean;
       httpsEnabled: boolean;
       autoplayWhenEmpty: string;
+      guestsCanQueue: boolean;
+      limitLockedByEvent: boolean;
     }>('/api/admin/settings').then((settings) => {
       setMode(settings.partyMode);
       setLimit(settings.perUserLimit == null ? '' : String(settings.perUserLimit));
       setUploads(settings.allowGuestUploads);
       setHttps(settings.httpsEnabled);
       setAutoplay(settings.autoplayWhenEmpty !== 'off');
+      setGuestsCanAdd(settings.guestsCanQueue);
+      setLimitLocked(settings.limitLockedByEvent);
     }).catch(() => undefined);
   }, []);
+  function saveMode(next: PartyMode) {
+    setMode(next);
+    void api('/api/admin/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ partyMode: next }),
+    })
+      .then(() => setNote(t('saved')))
+      .catch((err: unknown) => setNote(err instanceof Error ? err.message : t('couldNotSave')));
+  }
   return (
     <section className="mb-6 flex flex-col gap-2 rounded-2xl border border-amber-200/15 p-3">
       <h2 className="text-lg">{t('party')}</h2>
+      <ModeSwitch value={mode} onChange={saveMode} />
+      <label className="flex min-h-12 items-center gap-2 text-sm">
+        <input type="checkbox" checked={guestsCanAdd} onChange={(event) => {
+          setGuestsCanAdd(event.target.checked);
+          void api('/api/admin/settings', {
+            method: 'PATCH',
+            body: JSON.stringify({ guestsCanQueue: event.target.checked }),
+          });
+        }} />
+        {t('guestsCanAdd')}
+      </label>
       <div className="flex flex-wrap gap-2">
-        <select className="rounded-lg bg-stone-900 px-2 py-2" value={mode} onChange={(event) => setMode(event.target.value as 'personal' | 'party')}>
-          <option value="party">{t('party')}</option>
-          <option value="personal">{t('personal')}</option>
-        </select>
         <input className="w-24 rounded-lg bg-stone-900 px-2 py-2" value={limit} onChange={(event) => setLimit(event.target.value)} />
         <label className="flex min-h-12 items-center gap-2 text-sm">
           <input type="checkbox" checked={uploads} onChange={(event) => setUploads(event.target.checked)} /> {t('jukebox.uploads')}
@@ -428,6 +487,8 @@ function PartySettings() {
                 allowGuestUploads: uploads,
                 httpsEnabled: https,
                 autoplayWhenEmpty: autoplay ? 'shuffle_library' : 'off',
+                guestsCanQueue: guestsCanAdd,
+                applyLimitToEvent: applyNow,
               }),
             })
               .then(() => setNote(t('saved')))
@@ -437,7 +498,13 @@ function PartySettings() {
           {t('save')}
         </button>
       </div>
-      <p className="text-sm text-amber-100/70">{note || t('partyHint')}</p>
+      {limitLocked ? (
+        <label className="flex min-h-12 items-center gap-2 text-sm">
+          <input type="checkbox" checked={applyNow} onChange={(event) => setApplyNow(event.target.checked)} />
+          {t('applyLimitNow')}
+        </label>
+      ) : null}
+      <p className="text-sm text-amber-100/70">{note || (limitLocked ? t('limitLocked') : t('partyHint'))}</p>
     </section>
   );
 }
@@ -530,11 +597,9 @@ function OutputPanel() {
 }
 
 function AdminLibrary() {
+  const { t } = useI18n();
   const [roots, setRoots] = useState<LibraryRoot[]>([]);
-  const [browsePath, setBrowsePath] = useState<string | undefined>(undefined);
-  const [dirs, setDirs] = useState<{ name: string; path: string }[]>([]);
-  const [current, setCurrent] = useState('');
-  const [parent, setParent] = useState<string | null>(null);
+  const [folder, setFolder] = useState('');
   const [progress, setProgress] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -543,28 +608,17 @@ function AdminLibrary() {
     setRoots(data.roots);
   }
 
-  async function loadBrowse(next?: string) {
-    const query = next ? `?path=${encodeURIComponent(next)}` : '';
-    const data = await api<{ path: string; parent: string | null; dirs: { name: string; path: string }[] }>(
-      `/api/admin/fs/browse${query}`,
-    );
-    setCurrent(data.path);
-    setParent(data.parent);
-    setDirs(data.dirs);
-    setBrowsePath(data.path);
-  }
-
   useEffect(() => {
     void refresh().catch((err: unknown) => setError(err instanceof Error ? err.message : 'Failed'));
-    void loadBrowse().catch(() => undefined);
   }, []);
 
-  async function addCurrent() {
-    if (!browsePath) return;
+  async function addFolder(path: string) {
+    if (!path) return;
     await api('/api/admin/library/roots', {
       method: 'POST',
-      body: JSON.stringify({ path: browsePath }),
+      body: JSON.stringify({ path }),
     });
+    setFolder(path);
     await refresh();
     setProgress('Folder added. Scanning…');
     await poll();
@@ -596,33 +650,16 @@ function AdminLibrary() {
   return (
     <section className="flex flex-col gap-4">
       {error ? <p className="text-red-200">{error}</p> : null}
-      <p className="text-sm text-amber-100/80">
-        Choose a music folder on this computer. The browser cannot see real paths, so this list comes from the host.
-      </p>
-      <div className="rounded-xl border border-amber-200/15 p-3">
-        <p className="mb-2 truncate text-sm text-amber-200/80">{current || 'This computer'}</p>
-        <div className="mb-2 flex gap-2">
-          {parent ? (
-            <button type="button" className="rounded-lg bg-stone-800 px-3 py-1 text-sm" onClick={() => void loadBrowse(parent)}>
-              Up
-            </button>
-          ) : null}
-          <button type="button" className="rounded-lg bg-amber-500 px-3 py-1 text-sm text-stone-950" onClick={() => void addCurrent()}>
-            Add this folder
-          </button>
-        </div>
-        <ul className="max-h-56 overflow-auto">
-          {dirs.map((dir) => (
-            <li key={dir.path}>
-              <button type="button" className="w-full py-1 text-left text-sm hover:text-amber-300" onClick={() => void loadBrowse(dir.path)}>
-                {dir.name}
-              </button>
-            </li>
-          ))}
-        </ul>
+      <p className="text-sm text-amber-100/80">{t('musicFolder')}</p>
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <input className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-3" value={folder} onChange={(event) => setFolder(event.target.value)} />
+        <FolderPicker value={folder} onSelect={(path) => void addFolder(path)} />
+        <button type="button" className="min-h-12 rounded-xl bg-amber-500 px-3 text-stone-950" onClick={() => void addFolder(folder)}>
+          {t('useFolder')}
+        </button>
       </div>
       <button type="button" className="self-start rounded-xl bg-stone-800 px-4 py-2" onClick={() => void rescan()}>
-        Rescan all
+        {t('staff.rescan')}
       </button>
       <p className="text-sm text-amber-100/70">{progress}</p>
       <ul className="flex flex-col gap-2">
@@ -638,7 +675,7 @@ function AdminLibrary() {
                 void api(`/api/admin/library/roots/${root.id}`, { method: 'DELETE' }).then(() => refresh())
               }
             >
-              Remove
+              {t('jukebox.remove')}
             </button>
           </li>
         ))}
@@ -736,7 +773,7 @@ function Setup({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
   const [venue, setVenue] = useState('');
   const [musicPath, setMusicPath] = useState('');
-  const [partyMode, setPartyMode] = useState<'personal' | 'party'>('party');
+  const [partyMode, setPartyMode] = useState<PartyMode>('party');
   const [error, setError] = useState<string | null>(null);
   const [wifi, setWifi] = useState<{ url: string; qrSvg: string } | null>(null);
 
@@ -792,19 +829,19 @@ function Setup({ onDone }: { onDone: () => void }) {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="flex flex-col gap-2 text-sm">
           {t('jukebox.partyMode')}
-          <select className="min-h-12 rounded-xl bg-stone-900 px-3" value={partyMode} onChange={(event) => setPartyMode(event.target.value as 'personal' | 'party')}>
-            <option value="party">{t('party')}</option>
-            <option value="personal">{t('personal')}</option>
-          </select>
+          <ModeSwitch value={partyMode} onChange={setPartyMode} />
         </label>
-        <input
-          placeholder={t('musicFolder')}
-          className="min-h-12 rounded-xl bg-stone-900 px-3"
-          value={musicPath}
-          onChange={(event) => setMusicPath(event.target.value)}
-        />
+        <div className="flex min-w-0 gap-2">
+          <input
+            placeholder={t('musicFolder')}
+            className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-3"
+            value={musicPath}
+            onChange={(event) => setMusicPath(event.target.value)}
+          />
+          <FolderPicker value={musicPath} onSelect={setMusicPath} />
+        </div>
         {error ? <p className="text-sm text-red-200">{error}</p> : null}
         <button type="submit" className="min-h-12 rounded-xl bg-amber-500 px-4 font-medium text-stone-950">
           {t('createAdmin')}
@@ -824,6 +861,17 @@ function Join({ onDone }: { onDone: () => void }) {
   const [pinAgain, setPinAgain] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const onHost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+
+  useEffect(() => {
+    if (joinToken || !onHost) return;
+    void api<{ joinUrl: string }>('/api/join-link')
+      .then((data) => {
+        const parsed = parseJoinUrl(data.joinUrl);
+        if (parsed?.joinToken) setJoinToken(parsed.joinToken);
+      })
+      .catch(() => undefined);
+  }, [joinToken, onHost]);
 
   if (pending) {
     return (
@@ -867,13 +915,17 @@ function Join({ onDone }: { onDone: () => void }) {
         }}
       >
         {mode === 'signup' ? (
-          <input
-            required
-            placeholder={t('joinCode')}
-            className="min-h-12 rounded-xl bg-stone-900 px-3"
-            value={joinToken}
-            onChange={(event) => setJoinToken(event.target.value)}
-          />
+          onHost || joinToken ? (
+            <input
+              required
+              placeholder={t('joinCode')}
+              className="min-h-12 rounded-xl bg-stone-900 px-3"
+              value={joinToken}
+              onChange={(event) => setJoinToken(event.target.value)}
+            />
+          ) : (
+            <p className="rounded-xl bg-amber-950/60 px-3 py-3 text-sm text-amber-100">{t('scanQrHint')}</p>
+          )
         ) : null}
         <input
           required
@@ -929,7 +981,8 @@ function AdminLogin() {
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  if (isAdmin) return null;
+  const onHost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  if (isAdmin || !onHost) return null;
   return (
     <div className="mt-4">
       {open ? (
@@ -943,6 +996,7 @@ function AdminLogin() {
             })
               .then((result) => {
                 localStorage.setItem('hj.adminToken', result.adminToken);
+                localStorage.setItem('hj.staffToken', result.adminToken);
                 setOpen(false);
                 reconnect();
               })
@@ -966,6 +1020,7 @@ function AdminLogin() {
           {t('admin')}
         </button>
       )}
+      <p className="mt-2 text-sm text-amber-100/70">{t('passwordFromEarlier')}</p>
       {error ? <p className="text-sm text-red-200">{error}</p> : null}
     </div>
   );

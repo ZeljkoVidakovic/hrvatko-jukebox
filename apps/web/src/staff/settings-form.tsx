@@ -1,7 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
+import type { PartyMode } from '@hrvatko-jukebox/shared';
 import { staffApi } from '../api';
+import { FolderPicker } from '../components/FolderPicker';
+import { ModeSwitch } from '../components/ModeSwitch';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/button';
 
@@ -27,7 +30,9 @@ type Settings = {
   guestsCanSkip: boolean;
   allowGuestUploads: boolean;
   perUserLimit: number | null;
-  partyMode: 'personal' | 'party';
+  partyMode: PartyMode;
+  limitLockedByEvent?: boolean;
+  effectivePerUserLimit?: number | null;
   uploadsRoot: string | null;
   dataDir: string;
   backupsDir: string;
@@ -71,6 +76,7 @@ export function SettingsForm() {
   const [currency, setCurrency] = useState('');
   const [locale, setLocale] = useState('');
   const [party, setParty] = useState('');
+  const [applyNow, setApplyNow] = useState(false);
   const [countries, setCountries] = useState<string[]>([]);
   const [flags, setFlags] = useState<Partial<Settings>>({});
   const countryValue = countries.length ? countries : (loaded?.radioCountries ?? ['HR']);
@@ -85,7 +91,7 @@ export function SettingsForm() {
       venueName: venue || loaded!.venueName || 'Hrvatko',
       currency: (currency || loaded!.currency || 'EUR').toUpperCase(),
       defaultLocale: locale || loaded!.defaultLocale,
-      partyMode: (party || loaded!.partyMode) as 'personal' | 'party',
+      partyMode: (party || loaded!.partyMode) as PartyMode,
       listenPort: Number(port || loaded!.listenPort),
       httpsEnabled: flag('httpsEnabled', false),
       volume: Number(volume || loaded!.volume),
@@ -96,6 +102,7 @@ export function SettingsForm() {
       guestsCanQueue: flag('guestsCanQueue', true),
       guestsCanSkip: flag('guestsCanSkip', true),
       perUserLimit: limit === '' ? loaded!.perUserLimit : limit === '0' ? null : Number(limit),
+      applyLimitToEvent: applyNow,
       explicitFilter: flag('explicitFilter', false),
       tvShowNowPlaying: flag('tvShowNowPlaying', true),
       tvShowQueue: flag('tvShowQueue', true),
@@ -118,12 +125,17 @@ export function SettingsForm() {
         {t('staff.venue')}
         <input className="min-h-12 rounded-xl bg-stone-900 px-3" value={venue || loaded.venueName} onChange={(event) => setVenue(event.target.value)} />
       </label>
-      <label className="flex flex-col gap-1 text-sm">
+      <label className="flex flex-col gap-2 text-sm">
         {t('jukebox.partyMode')}
-        <select className="min-h-12 rounded-xl bg-stone-900 px-3" value={party || loaded.partyMode} onChange={(event) => setParty(event.target.value)}>
-          <option value="party">{t('party')}</option>
-          <option value="personal">{t('personal')}</option>
-        </select>
+        <ModeSwitch
+          value={(party || loaded.partyMode) as PartyMode}
+          onChange={(next) => {
+            setParty(next);
+            void staffApi('/api/admin/settings', { method: 'PATCH', body: JSON.stringify({ partyMode: next }) })
+              .then(() => query.refetch())
+              .catch((error: unknown) => toast.error(errText(error, t('staff.settings'))));
+          }}
+        />
       </label>
       <label className="flex flex-col gap-1 text-sm">
         {t('staff.language')}
@@ -151,8 +163,9 @@ export function SettingsForm() {
       </label>
       <label className="flex flex-col gap-1 text-sm">
         {t('staff.library')}
-        <span className="flex gap-2">
-          <input className="min-h-12 flex-1 rounded-xl bg-stone-900 px-3" value={folder} onChange={(event) => setFolder(event.target.value)} />
+        <span className="flex min-w-0 flex-wrap gap-2">
+          <input className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-3" value={folder} onChange={(event) => setFolder(event.target.value)} />
+          <FolderPicker staff value={folder} onSelect={setFolder} />
           <Button
             type="button"
             onClick={() =>
@@ -187,7 +200,10 @@ export function SettingsForm() {
       </Button>
       <label className="flex flex-col gap-1 text-sm">
         {t('staff.uploadsFolder')}
-        <input className="min-h-12 rounded-xl bg-stone-900 px-3" placeholder={loaded.uploadsRoot ?? ''} value={uploads} onChange={(event) => setUploads(event.target.value)} />
+        <span className="flex min-w-0 flex-wrap gap-2">
+          <input className="min-h-12 min-w-0 flex-1 rounded-xl bg-stone-900 px-3" placeholder={loaded.uploadsRoot ?? ''} value={uploads} onChange={(event) => setUploads(event.target.value)} />
+          <FolderPicker staff value={uploads || loaded.uploadsRoot || ''} onSelect={setUploads} />
+        </span>
       </label>
       <p className="text-sm text-stone-400">
         {t('staff.dataFolder')}: {loaded.dataDir}
@@ -239,6 +255,15 @@ export function SettingsForm() {
         {t('staff.songLimit')}
         <input className="min-h-12 rounded-xl bg-stone-900 px-3" inputMode="numeric" placeholder={loaded.perUserLimit == null ? '∞' : String(loaded.perUserLimit)} value={limit} onChange={(event) => setLimit(event.target.value)} />
       </label>
+      {loaded.limitLockedByEvent ? (
+        <>
+          <p className="text-sm text-amber-100/80">{t('limitLocked')}</p>
+          <label className="flex min-h-12 items-center gap-2">
+            <input type="checkbox" checked={applyNow} onChange={(event) => setApplyNow(event.target.checked)} />
+            {t('applyLimitNow')}
+          </label>
+        </>
+      ) : null}
       <label className="flex min-h-12 items-center gap-2">
         <input type="checkbox" checked={flag('explicitFilter', false)} onChange={(event) => setFlags({ ...flags, explicitFilter: event.target.checked })} />
         {t('staff.explicit')}

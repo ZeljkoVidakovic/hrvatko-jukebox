@@ -1,4 +1,4 @@
-export type PartyMode = 'personal' | 'party';
+export type PartyMode = 'personal' | 'party' | 'bar';
 export type QueueMode = 'fifo' | 'fair';
 export type OutputMode = 'host' | 'bridge' | 'clients';
 export type PlayerMode = 'queue' | 'radio';
@@ -12,6 +12,8 @@ export interface HelloResponse {
   partyMode: PartyMode;
   joinLocked: boolean;
   setupRequired: boolean;
+  guestsCanQueue?: boolean;
+  tokensEnabled?: boolean;
 }
 
 export interface TrackSummary {
@@ -55,7 +57,15 @@ export interface QuotaView {
   remaining: number | null;
 }
 
-export type ClientMessage = { type: 'auth'; userToken?: string; adminToken?: string; staffToken?: string };
+export type ClientMessage = {
+  type: 'auth';
+  userToken?: string;
+  adminToken?: string;
+  staffToken?: string;
+  role?: 'tv';
+  tvId?: string;
+  name?: string;
+};
 
 export type ServerMessage =
   | { type: 'ready'; rev: number }
@@ -64,7 +74,14 @@ export type ServerMessage =
       rev: number;
       queue: { rev: number; nowPlaying: QueueItemView | null; items: QueueItemView[] };
       playback: PlaybackView;
-      settingsPublic: Record<string, unknown>;
+      settingsPublic: {
+        partyMode?: PartyMode;
+        joinLocked?: boolean;
+        skipEnabled?: boolean;
+        skipPriceMinor?: number;
+        guestsCanQueue?: boolean;
+        tokensEnabled?: boolean;
+      } & Record<string, unknown>;
       quota: QuotaView | null;
     }
   | { type: 'queue.updated'; rev: number; items: QueueItemView[]; nowPlaying: QueueItemView | null }
@@ -148,4 +165,7 @@ export type ServerMessage =
   | { type: 'thread.updated'; threadId: number }
   | { type: 'message.created'; threadId: number; messageId: number; userId: string }
   | { type: 'announcement.updated' }
-  | { type: 'sponsors.updated'; rev: number };
+  | { type: 'sponsors.updated'; rev: number }
+  | { type: 'tv.hello'; id: string; name: string | null; code: string; screen: string }
+  | { type: 'tv.screen'; screen: string }
+  | { type: 'tv.announce'; text: string; until: number; image?: string | null };

@@ -137,9 +137,6 @@ export class QueueService {
     let paidToken = 0;
     try {
       if (!actor.isAdmin) {
-        if (this.settings.get('party_mode') !== 'party') {
-          throw new HttpError(403, 'GUESTS_CANNOT_ADD', 'Only the host can add songs in personal mode');
-        }
         const banned = this.db.prepare('SELECT banned FROM users WHERE id = ?').get(userId) as
           | { banned: number }
           | undefined;

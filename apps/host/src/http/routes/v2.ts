@@ -384,11 +384,16 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
         available: z.boolean().optional(),
         featured: z.boolean().optional(),
         featuredRank: z.number().int().optional(),
+        featuredUntil: z.number().int().nullable().optional(),
         sku: z.string().max(40).nullable().optional(),
         sort: z.number().int().optional(),
       })
       .parse(request.body);
     ctx.catalog.patch(Number((request.params as { id: string }).id), body);
+    return { ok: true };
+  });
+  app.delete('/api/products/:id', { config: { auth: 'staff', capability: 'products.edit' } }, async (request) => {
+    ctx.catalog.archive(Number((request.params as { id: string }).id), true);
     return { ok: true };
   });
   app.post('/api/products/:id/image', { config: { auth: 'staff', capability: 'products.edit' } }, async (request) => {
@@ -430,7 +435,10 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
     return ctx.catalog.apply(body.planId, body.mode, Boolean(body.skipInvalid), body.confirm, request.staffId);
   });
 
-  app.get('/api/tables', { config: { auth: 'user' } }, async () => ({ tables: ctx.ordering.listTables() }));
+  app.get('/api/tables', { config: { auth: 'user' } }, async () => ({
+    tables: ctx.ordering.listTables(),
+    nextLabel: ctx.floor.nextFreeLabel(),
+  }));
   app.post('/api/tables', { config: { auth: 'staff', capability: 'tables.staff' } }, async (request, reply) => {
     const body = z.object({ label: z.string().min(1).max(40), seats: z.number().int().min(1).max(50) }).parse(request.body);
     const id = ctx.ordering.createFloorTable(body.label, body.seats);
@@ -533,10 +541,12 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
   app.get('/api/floor/plans/:id/live', { config: { auth: 'staff' } }, async (request) =>
     ctx.floor.live(Number((request.params as { id: string }).id)),
   );
-  app.get('/api/floor/qr.pdf', { config: { auth: 'staff' } }, async (_request, reply) => {
+  app.get('/api/floor/qr.pdf', { config: { auth: 'staff' } }, async (request, reply) => {
+    const query = z.object({ tableId: z.coerce.number().int().positive().optional() }).parse(request.query);
     const venue = ctx.events.publicVenue();
-    const base = ctx.settings.get('base_url_override') || '';
-    const tables = ctx.ordering.listTables().map((table) => ({
+    const base = ctx.settings.get('base_url_override') || ctx.net.origin();
+    const listed = ctx.ordering.listTables().filter((table) => !query.tableId || table.id === query.tableId);
+    const tables = listed.map((table) => ({
       label: table.label,
       url: `${base}/?table=${table.qrToken}`,
     }));
@@ -628,9 +638,11 @@ export function registerV2Routes(app: FastifyInstance, ctx: HostContext): void {
         linkUrl: z.string().max(300).nullable().optional(),
         alt: z.record(z.string(), z.string()).optional(),
         weight: z.number().int().min(1).max(100).optional(),
+        placement: z.enum(['guest', 'tv', 'both']).optional(),
       })
       .parse(request.body);
     const id = ctx.sponsors.create({ name: body.name, linkUrl: body.linkUrl, alt: body.alt as I18nMap, weight: body.weight ?? 1 });
+    if (body.placement) ctx.sponsors.patch(id, { placement: body.placement });
     return reply.code(201).send({ id });
   });
   app.post('/api/sponsors/:id/image', { config: { auth: 'admin' } }, async (request) => {

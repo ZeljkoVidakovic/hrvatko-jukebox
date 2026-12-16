@@ -1,0 +1,1 @@
+ALTER TABLE sponsors ADD COLUMN placement TEXT NOT NULL DEFAULT 'both';

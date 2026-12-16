@@ -2,7 +2,7 @@ import type { DB } from '../db/index.js';
 import { currentParty, snapValue } from './party.js';
 
 export interface Settings {
-  party_mode: 'personal' | 'party';
+  party_mode: 'personal' | 'party' | 'bar';
   per_user_limit: number | null;
   allow_guest_uploads: boolean;
   max_upload_mb: number;

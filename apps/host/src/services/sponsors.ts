@@ -21,6 +21,7 @@ export interface SponsorRow {
   max_impressions: number | null;
   alt_i18n: string | null;
   archived: number;
+  placement: 'guest' | 'tv' | 'both';
 }
 
 export function eligibleSponsors(rows: SponsorRow[], now: number, timeZone: string, impressions: Map<number, number>): SponsorRow[] {
@@ -55,6 +56,11 @@ export function pickSponsor(rows: { id: number; weight: number }[], previousId: 
   return pool[pool.length - 1]?.id ?? null;
 }
 
+function placementOf(value: unknown): 'guest' | 'tv' | 'both' | null {
+  if (value === 'guest' || value === 'tv' || value === 'both') return value;
+  return null;
+}
+
 export function safeHttpUrl(value: string | null | undefined): string | null {
   if (!value) return null;
   let url: URL;
@@ -78,7 +84,12 @@ export class SponsorService {
 
   forScreen() {
     const rows = this.db.prepare('SELECT * FROM sponsors').all() as SponsorRow[];
-    return eligibleSponsors(rows, Date.now(), this.settings.get('timezone'), new Map()).map((row) => ({
+    return eligibleSponsors(
+      rows.filter((row) => row.placement !== 'guest'),
+      Date.now(),
+      this.settings.get('timezone'),
+      new Map(),
+    ).map((row) => ({
       id: row.id,
       name: row.name,
       linkUrl: row.link_url,
@@ -99,7 +110,12 @@ export class SponsorService {
         .all(party.id) as { sponsor_id: number; n: number }[];
       for (const stat of stats) counts.set(stat.sponsor_id, stat.n);
     }
-    return eligibleSponsors(rows, Date.now(), this.settings.get('timezone'), counts).map((row) => ({
+    return eligibleSponsors(
+      rows.filter((row) => row.placement !== 'tv'),
+      Date.now(),
+      this.settings.get('timezone'),
+      counts,
+    ).map((row) => ({
       id: row.id,
       name: row.name,
       linkUrl: row.link_url,
@@ -130,7 +146,7 @@ export class SponsorService {
   create(input: { name: string; linkUrl?: string | null; alt?: I18nMap; weight: number }): number {
     const info = this.db
       .prepare(
-        `INSERT INTO sponsors(name, link_url, image_file, alt_i18n, weight, active, created_at) VALUES (?, ?, '', ?, ?, 1, ?)`,
+        `INSERT INTO sponsors(name, link_url, image_file, alt_i18n, weight, active, created_at, placement) VALUES (?, ?, '', ?, ?, 1, ?, 'both')`,
       )
       .run(input.name, input.linkUrl ? safeHttpUrl(input.linkUrl) : null, JSON.stringify(input.alt ?? {}), input.weight, Date.now());
     this.hub.broadcast({ type: 'sponsors.updated', rev: Date.now() });
@@ -148,7 +164,7 @@ export class SponsorService {
     const link = fields.linkUrl === undefined ? row.link_url : fields.linkUrl ? safeHttpUrl(String(fields.linkUrl)) : null;
     this.db
       .prepare(
-        `UPDATE sponsors SET name = ?, link_url = ?, weight = ?, active = ?, starts_at = ?, ends_at = ?, days_mask = ?, time_from = ?, time_to = ?, max_impressions = ?, alt_i18n = ?, archived = ? WHERE id = ?`,
+        `UPDATE sponsors SET name = ?, link_url = ?, weight = ?, active = ?, starts_at = ?, ends_at = ?, days_mask = ?, time_from = ?, time_to = ?, max_impressions = ?, alt_i18n = ?, archived = ?, placement = ? WHERE id = ?`,
       )
       .run(
         fields.name ?? row.name,
@@ -163,6 +179,7 @@ export class SponsorService {
         fields.maxImpressions === undefined ? row.max_impressions : fields.maxImpressions,
         fields.alt ? JSON.stringify(fields.alt) : row.alt_i18n,
         fields.archived ? 1 : row.archived,
+        placementOf(fields.placement) ?? row.placement ?? 'both',
         id,
       );
     this.hub.broadcast({ type: 'sponsors.updated', rev: Date.now() });

@@ -19,6 +19,7 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
   await page.getByPlaceholder('Venue or party name').fill('Kod Mire');
   await page.getByPlaceholder('Admin password').fill('correct-horse');
   await page.getByPlaceholder('Music folder (optional)').fill(music);
+  await page.getByRole('radio', { name: 'Bar' }).click();
   await page.getByRole('button', { name: 'Create admin' }).click();
   await expect(page.getByText('Open this address on a phone')).toBeVisible();
   await page.getByRole('button', { name: 'The phone can see it' }).click();
@@ -49,7 +50,7 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
   await page.getByPlaceholder('PIN or password').fill('correct-horse');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Staff' })).toBeVisible();
-  for (const section of ['Approvals', 'Members', 'Events', 'Tokens', 'Menu', 'Orders', 'Floor', 'Inbox', 'Sponsors', 'Reports', 'Settings']) {
+  for (const section of ['Approvals', 'Members', 'Events', 'Tokens', 'Menu', 'Orders', 'Floor', 'Inbox', 'Sponsors', 'TVs', 'Reports', 'Settings']) {
     await page.getByRole('button', { name: section, exact: true }).click();
   }
 
@@ -67,11 +68,10 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
 
   await page.getByRole('button', { name: 'Floor' }).click();
   await page.getByRole('button', { name: 'Round table' }).click();
+  await page.getByLabel('Table name').fill('Bar 1');
   await page.getByRole('button', { name: 'Save plan' }).click();
   await expect(page.getByText('Save plan').last()).toBeVisible();
   await shot(page, 'floor-plan.png');
-  await page.getByPlaceholder('Add table').fill('Bar 1');
-  await page.getByRole('button', { name: 'Add table' }).click();
   await expect(page.getByText('Bar 1')).toBeVisible();
   await shot(page, 'staff-floor.png');
 
@@ -103,16 +103,28 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
     await expect(page.getByText('Tonight')).toBeVisible();
   }
 
-  const phone = await page.context().browser()!.newPage({ viewport: { width: 390, height: 844 } });
-  await phone.goto('http://127.0.0.1:8791/');
-  await phone.getByRole('button', { name: 'I already have an account' }).click();
-  await expect(phone.getByRole('button', { name: 'Log in' })).toBeVisible();
-  await shot(phone, 'login.png');
-  await phone.getByPlaceholder('Username').fill('Ivana');
-  await phone.getByPlaceholder('6-digit PIN').fill('246810');
-  await phone.getByRole('button', { name: 'Log in' }).click();
-  await expect(phone.getByRole('button', { name: 'Library', exact: true })).toBeVisible();
-  await phone.close();
+  for (const width of [360, 390] as const) {
+    const phone = await page.context().browser()!.newPage({ viewport: { width, height: 800 } });
+    await phone.goto('http://127.0.0.1:8791/');
+    await phone.getByRole('button', { name: 'I already have an account' }).click();
+    if (width === 390) {
+      await expect(phone.getByRole('button', { name: 'Log in' })).toBeVisible();
+      await shot(phone, 'login.png');
+    }
+    await phone.getByPlaceholder('Username').fill('Ivana');
+    await phone.getByPlaceholder('6-digit PIN').fill('246810');
+    await phone.getByRole('button', { name: 'Log in' }).click();
+    await expect(phone.getByRole('button', { name: 'Library', exact: true })).toBeVisible();
+    for (const tab of ['Library', 'Menu', 'Table', 'Tokens', 'Folders', 'Upload', 'Help']) {
+      await phone.getByRole('button', { name: tab, exact: true }).click();
+      const box = await phone.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(box.scrollWidth, `${width}px ${tab}`).toBeLessThanOrEqual(box.innerWidth);
+    }
+    await phone.close();
+  }
 
   expect(errors).toEqual([]);
 });

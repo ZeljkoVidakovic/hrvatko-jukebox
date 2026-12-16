@@ -9,6 +9,7 @@ export interface LiveClient {
   restricted: boolean;
   tableSessionId: number | null;
   tv?: boolean;
+  tvId?: string;
 }
 
 const TV_TYPES = new Set([
@@ -22,6 +23,9 @@ const TV_TYPES = new Set([
   'library.updated',
   'sponsors.updated',
   'announcement.updated',
+  'tv.hello',
+  'tv.screen',
+  'tv.announce',
 ]);
 
 export class LiveHub {
@@ -79,5 +83,20 @@ export class LiveHub {
     for (const client of this.clients) {
       if (client.userId === userId && client.socket.readyState === 1) client.socket.send(data);
     }
+  }
+
+  sendToTv(tvId: string, message: ServerMessage): void {
+    const data = JSON.stringify(message);
+    for (const client of this.clients) {
+      if (client.tvId === tvId && client.socket.readyState === 1) client.socket.send(data);
+    }
+  }
+
+  onlineTvIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const client of this.clients) {
+      if (client.tvId && client.socket.readyState === 1) ids.add(client.tvId);
+    }
+    return ids;
   }
 }

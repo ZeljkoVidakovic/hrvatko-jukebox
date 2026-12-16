@@ -9,7 +9,7 @@ import { helloResponseSchema } from '@hrvatko-jukebox/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { createContext, helloFrom, type BuildOptions, type HostContext } from '../context.js';
 import { certificateHosts, ensureCertificate } from '../https-cert.js';
-import { acquireInstanceLock } from '../instance-lock.js';
+import { acquireInstanceLock, acquireInstanceLockWithRetry } from '../instance-lock.js';
 import { resolvePaths } from '../paths.js';
 import { choosePort } from '../listen.js';
 import { startTray, type TrayController } from '../tray.js';
@@ -150,7 +150,11 @@ async function httpsCredentials(ctx: HostContext): Promise<{ key: Buffer; cert: 
 
 export async function start(): Promise<void> {
   const early = resolvePaths();
-  const lock = acquireInstanceLock(early.dataDir);
+  const restartWait = process.env.HJ_RESTART === '1' ? 10_000 : 0;
+  const lock = restartWait
+    ? await acquireInstanceLockWithRetry(early.dataDir, restartWait)
+    : acquireInstanceLock(early.dataDir);
+  if (process.env.HJ_RESTART) delete process.env.HJ_RESTART;
   if (!lock.ok) {
     console.error(`Hrvatko Jukebox is already running (pid ${lock.pid})`);
     process.exit(1);
@@ -212,6 +216,21 @@ export async function start(): Promise<void> {
         log,
         onQuit: () => {
           void shutdown(0, 'tray quit');
+        },
+        getPartyMode: () => settings.get('party_mode'),
+        setPartyMode: (mode) => {
+          settings.set('party_mode', mode);
+          app.ctx.hub.broadcast({
+            type: 'settings.updated',
+            settingsPublic: {
+              partyMode: mode,
+              joinLocked: settings.get('join_locked'),
+              skipEnabled: settings.get('queue_skip_enabled') && settings.get('queue_skip_price_minor') > 0,
+              skipPriceMinor: settings.get('queue_skip_price_minor'),
+              guestsCanQueue: settings.get('guests_can_queue'),
+              tokensEnabled: settings.get('token_price_minor') > 0,
+            },
+          });
         },
       });
     } catch (error) {

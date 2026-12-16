@@ -1,4 +1,4 @@
-import type { PlaybackView, QueueItemView, QuotaView } from '@hrvatko-jukebox/shared';
+import type { PartyMode, PlaybackView, QueueItemView, QuotaView } from '@hrvatko-jukebox/shared';
 import { create } from 'zustand';
 import { adminToken, api, apiBase, userToken } from '../api';
 
@@ -14,6 +14,9 @@ interface JukeboxState {
   radioName: string | null;
   radioIcy: string | null;
   skipPriceMinor: number;
+  partyMode: PartyMode;
+  guestsCanQueue: boolean;
+  tokensEnabled: boolean;
   connect: () => void;
   reconnect: () => void;
   add: (trackId: number) => Promise<void>;
@@ -40,6 +43,9 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
   radioName: null,
   radioIcy: null,
   skipPriceMinor: 0,
+  partyMode: 'party',
+  guestsCanQueue: true,
+  tokensEnabled: false,
   connect: () => {
     if (socket && socket.readyState <= 1) return;
     const base = apiBase();
@@ -71,7 +77,13 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
         queue?: { rev: number; items: QueueItemView[]; nowPlaying: QueueItemView | null };
         playback?: PlaybackView;
         quota?: QuotaView | null;
-        settingsPublic?: { skipEnabled?: boolean; skipPriceMinor?: number };
+        settingsPublic?: {
+          skipEnabled?: boolean;
+          skipPriceMinor?: number;
+          partyMode?: PartyMode;
+          guestsCanQueue?: boolean;
+          tokensEnabled?: boolean;
+        };
         mode?: 'queue' | 'radio';
         name?: string | null;
         icyTitle?: string | null;
@@ -103,6 +115,13 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
       if (message.type === 'state.snapshot' && message.quota) set({ quota: message.quota });
       if (message.settingsPublic?.skipEnabled) set({ skipPriceMinor: message.settingsPublic.skipPriceMinor ?? 0 });
       if (message.settingsPublic && message.settingsPublic.skipEnabled === false) set({ skipPriceMinor: 0 });
+      if (message.settingsPublic?.partyMode) set({ partyMode: message.settingsPublic.partyMode });
+      if (message.settingsPublic && message.settingsPublic.guestsCanQueue != null) {
+        set({ guestsCanQueue: message.settingsPublic.guestsCanQueue });
+      }
+      if (message.settingsPublic && message.settingsPublic.tokensEnabled != null) {
+        set({ tokensEnabled: message.settingsPublic.tokensEnabled });
+      }
     };
   },
   reconnect: () => {
