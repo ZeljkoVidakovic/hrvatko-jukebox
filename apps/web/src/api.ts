@@ -23,6 +23,11 @@ export function staffToken(): string | null {
   return localStorage.getItem('hj.staffToken');
 }
 
+/** Admin bearer belongs on /host. The guest app must not act as admin in the same browser. */
+export function onAdminSurface(): boolean {
+  return typeof location !== 'undefined' && (location.pathname.startsWith('/host') || location.pathname.startsWith('/local-admins'));
+}
+
 /** Staff calls use the staff bearer only. A waiter token is never stored as the admin token. */
 export async function staffDownload(path: string, filename: string): Promise<void> {
   const headers = new Headers();
@@ -66,7 +71,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers.set('content-type', 'application/json');
   }
   const user = userToken();
-  const admin = adminToken();
+  const admin = onAdminSurface() ? adminToken() : null;
   if (user && !headers.has('authorization')) headers.set('authorization', `Bearer ${user}`);
   if (admin) headers.set('x-admin-token', admin);
   const res = await fetch(absoluteUrl(path), { ...init, headers });

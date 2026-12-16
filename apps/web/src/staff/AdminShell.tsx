@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { adminToken, staffToken } from '../api';
+import { AppLogo } from '../brand';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/button';
 import { RadioPanel } from '../radio/RadioPanel';
@@ -18,6 +19,7 @@ import {
 
 const NAV = [
   ['music', 'staff.musicQueue'],
+  ['invite', 'staff.inviteGuests'],
   ['radio', 'staff.radio'],
   ['guests', 'staff.guests'],
   ['menu', 'staff.menuPromo'],
@@ -32,7 +34,7 @@ const NAV = [
 
 type Section = (typeof NAV)[number][0];
 
-export function AdminShell({ music }: { music: ReactNode }) {
+export function AdminShell({ music, invite }: { music: ReactNode; invite?: ReactNode }) {
   const { t } = useI18n();
   const [section, setSection] = useState<Section>('music');
   const [authed, setAuthed] = useState(() => Boolean(staffToken() || adminToken()));
@@ -45,6 +47,10 @@ export function AdminShell({ music }: { music: ReactNode }) {
 
   return (
     <section className="flex min-w-0 flex-col gap-4 overflow-x-hidden">
+      <div className="flex items-center gap-3">
+        <AppLogo size={48} />
+        <h1 className="text-2xl font-semibold text-amber-100">Hrvatko Jukebox</h1>
+      </div>
       {authed ? (
         <nav className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {NAV.map(([id, key]) => (
@@ -55,6 +61,7 @@ export function AdminShell({ music }: { music: ReactNode }) {
         </nav>
       ) : null}
       {section === 'music' || !authed ? music : null}
+      {authed && section === 'invite' ? invite : null}
       {authed && section === 'radio' ? <RadioPanel /> : null}
       {authed && section === 'guests' ? (
         <div className="flex flex-col gap-8">

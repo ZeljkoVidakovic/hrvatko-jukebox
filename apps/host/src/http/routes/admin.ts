@@ -1,4 +1,10 @@
-import { loginBodySchema, passwordChangeSchema, renameUserSchema, settingsPatchSchema } from '@hrvatko-jukebox/shared';
+import {
+  autoLoginBodySchema,
+  loginBodySchema,
+  passwordChangeSchema,
+  renameUserSchema,
+  settingsPatchSchema,
+} from '@hrvatko-jukebox/shared';
 import { ensureOwner } from '../../services/staff.js';
 import { sha256 } from '../../util/hash.js';
 import type { FastifyInstance } from 'fastify';
@@ -8,12 +14,14 @@ import { currentParty } from '../../services/party.js';
 import { spawnRestartedHost } from '../../restart.js';
 import { SETTING_DEFAULTS, type SettingKey, type Settings } from '../../services/settings.js';
 import { HttpError } from '../errors.js';
+import { isLocalhost } from '../hooks/auth.js';
+import { easyUrls } from '../../context.js';
 
 export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): void {
   app.post('/api/admin/login', { config: { auth: 'public' } }, async (request, reply) => {
     const body = loginBodySchema.parse(request.body);
     try {
-      const session = ctx.auth.login(body.password, request.ip, request.headers['user-agent']);
+      const session = ctx.auth.login(body.password, request.ip, request.headers['user-agent'], body.username);
       ensureOwner(ctx.db, ctx.settings.raw('admin_password_hash'));
       ctx.staff.openOwnerSession(sha256(session.adminToken), request.ip, request.headers['user-agent']);
       return session;
@@ -120,6 +128,9 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
       explicitFilter: 'explicit_filter',
       guestsCanQueue: 'guests_can_queue',
       guestsCanSkip: 'guests_can_skip',
+      trustThisPc: 'trust_this_pc',
+      requireQrToJoin: 'require_qr_to_join',
+      theme: 'ui_theme',
     };
     if (body.importMaxBytes != null) ctx.settings.setRaw('import_max_bytes', body.importMaxBytes);
     if (body.importMaxFiles != null) ctx.settings.setRaw('import_max_files', body.importMaxFiles);
@@ -262,43 +273,50 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: HostContext): voi
     ctx.net.qr(ctx.auth.joinToken(), ctx.hostId),
   );
 
-  app.get('/host', { config: { auth: 'localhost' } }, async (_request, reply) => {
+  app.get('/api/admin/local-open', { config: { auth: 'localhost' } }, async () => {
+    const port = ctx.settings.get('listen_port');
+    const origin = port === 80 ? 'http://localhost' : `http://localhost:${port}`;
+    return ctx.auth.mintLocalOpen(origin);
+  });
+
+  app.post('/api/admin/auto-login', { config: { auth: 'public' } }, async (request) => {
+    const body = autoLoginBodySchema.parse(request.body);
+    const session = ctx.auth.redeemLocalOpen(body.code, request.ip, request.headers['user-agent']);
+    ensureOwner(ctx.db, ctx.settings.raw('admin_password_hash'));
+    ctx.staff.openOwnerSession(sha256(session.adminToken), request.ip, request.headers['user-agent']);
+    return session;
+  });
+
+  app.get('/api/admin/local-session', { config: { auth: 'localhost' } }, async (request) => {
+    if (!isLocalhost(request.ip)) {
+      throw new HttpError(403, 'FORBIDDEN', 'Open this page on the computer running Hrvatko Jukebox');
+    }
+    const session = ctx.auth.localTrustedSession(request.ip, request.headers['user-agent']);
+    ensureOwner(ctx.db, ctx.settings.raw('admin_password_hash'));
+    ctx.staff.openOwnerSession(sha256(session.adminToken), request.ip, request.headers['user-agent']);
+    return session;
+  });
+
+  app.get('/api/admin/local-accounts', { config: { auth: 'localhost' } }, async () => ({
+    admins: ctx.auth.listAdminAccounts(),
+  }));
+
+  app.post('/api/admin/local-accounts/reset', { config: { auth: 'localhost' } }, async (request) => {
+    const body = z.object({ username: z.string().min(1).max(24), password: z.string().min(8).max(200) }).parse(request.body);
+    ctx.auth.resetAdminPassword(body.username, body.password);
+    ensureOwner(ctx.db, ctx.settings.raw('admin_password_hash'));
+    return { ok: true };
+  });
+
+  app.post('/api/admin/local-accounts', { config: { auth: 'localhost' } }, async (request, reply) => {
+    const body = z.object({ username: z.string().min(2).max(24), password: z.string().min(8).max(200) }).parse(request.body);
+    const created = ctx.auth.addAdmin(body.username, body.password);
+    return reply.code(201).send(created);
+  });
+
+  app.get('/api/invite', { config: { auth: 'admin' } }, async () => {
     const qr = await ctx.net.qr(ctx.auth.joinToken(), ctx.hostId);
-    const users = ctx.queue.listUsers();
-    const options = qr.candidates
-      .map(
-        (item) =>
-          `<option value="${escapeHtml(item.address)}"${item.address === qr.chosen ? ' selected' : ''}>${escapeHtml(item.name)} · ${escapeHtml(item.address)}</option>`,
-      )
-      .join('');
-    reply.type('text/html; charset=utf-8');
-    return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hrvatko Jukebox</title>
-<style>
-  body { margin: 0; background: #1c1917; color: #fef3c7; font-family: ui-sans-serif, system-ui, sans-serif; }
-  main { max-width: 720px; margin: 0 auto; padding: 32px 20px; }
-  h1 { font-size: 2rem; margin: 0 0 8px; }
-  .qr { background: white; padding: 12px; width: min(360px, 100%); border-radius: 16px; }
-  .qr svg { width: 100%; height: auto; display: block; }
-  code { word-break: break-all; }
-  p { line-height: 1.45; color: #fde68a; }
-</style></head>
-<body><main>
-  <h1>Hrvatko Jukebox</h1>
-  <p>${users.length} people have joined. Ask guests to scan this code on the same Wi‑Fi. Guest Wi‑Fi with device isolation will not work. On Windows, set the network to Private so the firewall allows the phone in.</p>
-  <div class="qr">${qr.svg}</div>
-  <p><code>${escapeHtml(qr.url)}</code></p>
-  <p>On this PC: <code>http://hrvatkojukebox${ctx.settings.get('listen_port') === 80 ? '' : ':' + ctx.settings.get('listen_port')}</code>
-  · On the Wi-Fi: <code>http://hrvatkojukebox.local${ctx.settings.get('listen_port') === 80 ? '' : ':' + ctx.settings.get('listen_port')}</code>
-  · QR uses the IP so phones always reach it.</p>
-  ${ctx.settings.get('listen_port') !== 80 ? '<p>Port 80 was busy, so the jukebox is on the fallback port shown above.</p>' : ''}
-  <form method="post" action="/host/ip">
-    <label>LAN address <select name="ip">${options || `<option value="127.0.0.1">127.0.0.1</option>`}</select></label>
-    <button type="submit">Use this address</button>
-  </form>
-  <p>Joins are ${ctx.settings.get('join_locked') ? 'locked' : 'open'}.</p>
-</main></body></html>`;
+    return { ...qr, ...easyUrls(ctx), joinLocked: ctx.settings.get('join_locked') };
   });
 
   app.post('/host/ip', { config: { auth: 'localhost' } }, async (request, reply) => {
@@ -353,6 +371,9 @@ function settingsView(ctx: HostContext) {
     explicitFilter: ctx.settings.get('explicit_filter'),
     guestsCanQueue: ctx.settings.get('guests_can_queue'),
     guestsCanSkip: ctx.settings.get('guests_can_skip'),
+    trustThisPc: ctx.settings.get('trust_this_pc'),
+    requireQrToJoin: ctx.settings.get('require_qr_to_join'),
+    theme: ctx.settings.get('ui_theme'),
     tvShowNames: ctx.settings.get('tv_show_names'),
     castAppId: ctx.settings.raw('cast_app_id') || '',
     importMaxBytes: Number(ctx.settings.raw('import_max_bytes')) || 2 * 1024 * 1024 * 1024,
@@ -362,8 +383,4 @@ function settingsView(ctx: HostContext) {
     dataDir: ctx.paths.dataDir,
     backupsDir: ctx.paths.backupsDir,
   };
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
 }

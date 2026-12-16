@@ -18,7 +18,8 @@ import { LibraryService } from './services/library.js';
 import { MembershipService } from './services/membership.js';
 import { MessageService } from './services/messages.js';
 import { createNotifier } from './services/native-notify.js';
-import { NetService } from './services/net.js';
+import { listLanCandidates, NetService } from './services/net.js';
+import { isJukeboxHost } from './util/ip.js';
 import { NotificationService } from './services/notifications.js';
 import { OrderingService } from './services/ordering.js';
 import { OutputService } from './services/output.js';
@@ -268,12 +269,27 @@ export function publicSettings(ctx: HostContext) {
     skipPriceMinor: ctx.settings.get('queue_skip_price_minor'),
     guestsCanQueue: ctx.settings.get('guests_can_queue'),
     tokensEnabled: ctx.settings.get('token_price_minor') > 0,
+    requireQrToJoin: ctx.settings.get('require_qr_to_join'),
+    theme: ctx.settings.get('ui_theme'),
   };
 }
 
-export function helloFrom(ctx: HostContext) {
+export function easyUrls(ctx: HostContext): { pcUrl: string; mdnsUrl: string } {
+  const port = ctx.settings.get('listen_port');
+  const suffix = port === 80 ? '' : `:${port}`;
+  const scheme = ctx.settings.get('https_enabled') ? 'https' : 'http';
+  return {
+    pcUrl: `${scheme}://hrvatkojukebox${suffix}`,
+    mdnsUrl: `${scheme}://hrvatkojukebox.local${suffix}`,
+  };
+}
+
+export function helloFrom(ctx: HostContext, request?: { ip?: string; hostname?: string; headers?: { host?: string } }) {
   const hash = ctx.settings.raw('admin_password_hash');
   const settings = publicSettings(ctx);
+  const urls = easyUrls(ctx);
+  const lanIps = listLanCandidates().map((item) => item.address);
+  const hostHeader = request?.headers?.host ?? request?.hostname;
   return {
     hostId: ctx.hostId,
     name: PRODUCT_NAME,
@@ -283,5 +299,13 @@ export function helloFrom(ctx: HostContext) {
     setupRequired: !hash,
     guestsCanQueue: settings.guestsCanQueue,
     tokensEnabled: settings.tokensEnabled,
+    onHost: isJukeboxHost(request?.ip, hostHeader, lanIps),
+    requireQrToJoin: settings.requireQrToJoin,
+    trustThisPc: ctx.settings.get('trust_this_pc'),
+    hasExistingData: ctx.auth.hasExistingData(),
+    theme: settings.theme,
+    listenPort: ctx.settings.get('listen_port'),
+    adminUsername: ctx.auth.adminUsername(),
+    ...urls,
   };
 }

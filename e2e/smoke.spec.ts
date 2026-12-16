@@ -23,7 +23,9 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
   await page.getByRole('button', { name: 'Create admin' }).click();
   await expect(page.getByText('Open this address on a phone')).toBeVisible();
   await page.getByRole('button', { name: 'The phone can see it' }).click();
+  await expect(page.getByRole('button', { name: 'Music & Queue' })).toBeVisible({ timeout: 15_000 });
 
+  await page.goto('/?as=guest');
   await page.getByPlaceholder('Username').fill('Ivana');
   await page.getByPlaceholder('6-digit PIN').fill('246810');
   await page.getByPlaceholder('PIN again').fill('246810');
@@ -31,10 +33,15 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
   await expect(page.getByRole('heading', { name: /Waiting for the host/ })).toBeVisible({ timeout: 15_000 });
   const staff = await page.context().newPage();
   await staff.goto('/staff');
-  await staff.getByRole('button', { name: 'Owner' }).click();
-  await staff.getByPlaceholder('PIN or password').fill('correct-horse');
-  await staff.getByRole('button', { name: 'Sign in' }).click();
-  await staff.getByRole('button', { name: 'Approvals', exact: true }).click();
+  const ownerBtn = staff.getByRole('button', { name: 'Owner' });
+  const approvalsBtn = staff.getByRole('button', { name: 'Approvals', exact: true });
+  await Promise.race([ownerBtn.waitFor({ state: 'visible' }), approvalsBtn.waitFor({ state: 'visible' })]);
+  if (await ownerBtn.isVisible()) {
+    await ownerBtn.click();
+    await staff.getByPlaceholder('PIN or password').fill('correct-horse');
+    await staff.getByRole('button', { name: 'Sign in' }).click();
+  }
+  await approvalsBtn.click();
   await expect(staff.getByText('Ivana')).toBeVisible();
   await staff.getByRole('button', { name: 'Approve', exact: true }).click();
   await staff.close();
@@ -101,7 +108,7 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
   await page.getByRole('button', { name: 'Bar 1 · Open a table' }).click();
   await expect(page.getByRole('button', { name: 'Bar 1 · Open a table' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.getByRole('button', { name: '+' }).click();
+  await page.getByRole('button', { name: '+', exact: true }).click();
   await page.getByRole('button', { name: 'Send order' }).click();
   await expect(page.getByText('Order sent')).toBeVisible();
 
@@ -120,7 +127,7 @@ test('guest, waiter and admin can run a night from the local library', async ({ 
 
   for (const width of [360, 390] as const) {
     const phone = await page.context().browser()!.newPage({ viewport: { width, height: 800 } });
-    await phone.goto('http://127.0.0.1:8791/');
+    await phone.goto('http://127.0.0.1:8791/?as=guest');
     await phone.getByRole('button', { name: 'I already have an account' }).click();
     if (width === 390) {
       await expect(phone.getByRole('button', { name: 'Log in' })).toBeVisible();

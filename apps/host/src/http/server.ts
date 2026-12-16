@@ -104,7 +104,9 @@ export async function buildServer(options: BuildOptions & { serveHttps?: boolean
     return reply.code(mapped.status).send(mapped.body);
   });
 
-  app.get('/api/hello', { config: { auth: 'public' } }, async () => helloResponseSchema.parse(helloFrom(ctx)));
+  app.get('/api/hello', { config: { auth: 'public' } }, async (request) =>
+    helloResponseSchema.parse(helloFrom(ctx, request)),
+  );
   app.get('/api/health', { config: { auth: 'public' } }, async (_request, reply) => {
     reply.header('access-control-allow-origin', '*');
     return ctx.ready.view();

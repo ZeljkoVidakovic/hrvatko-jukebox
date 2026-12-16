@@ -13,8 +13,10 @@ import { NowPlaying } from './components/NowPlaying';
 import { Announcements, HelpPanel, MenuOrder, SponsorBar, TablePanel, TokenShop } from './guest/GuestPanels';
 import { RadioPanel } from './radio/RadioPanel';
 import { VirtualList } from './components/VirtualList';
+import { applyTheme } from './brand';
 import { LanguageToggle, useI18n } from './i18n';
 import { useJukebox } from './state/store';
+import { BrandHeader, GuestAuth, storeAdminSession, WelcomeGate } from './welcome';
 
 type Tab = 'library' | 'folders' | 'upload' | 'menu' | 'table' | 'tokens' | 'help' | 'radio' | 'admin';
 
@@ -37,6 +39,7 @@ export function App() {
     api<HelloResponse>('/api/hello')
       .then((data) => {
         setHello(data);
+        applyTheme(data.theme);
         useJukebox.setState({
           partyMode: data.partyMode,
           guestsCanQueue: data.guestsCanQueue ?? true,
@@ -68,14 +71,29 @@ export function App() {
     return <Setup onDone={() => setHello({ ...hello, setupRequired: false })} />;
   }
   if (!joined) {
-    return <Join onDone={() => setJoined(true)} />;
+    const params = new URLSearchParams(location.search);
+    if (params.has('t') || params.get('as') === 'guest') {
+      return <GuestAuth hello={hello} onDone={() => setJoined(true)} />;
+    }
+    return (
+      <WelcomeGate
+        hello={hello}
+        onGuest={() => {
+          sessionStorage.setItem('hj.guestChosen', '1');
+          setJoined(false);
+          const url = new URL(location.href);
+          url.searchParams.set('as', 'guest');
+          history.replaceState(null, '', url);
+          setHello({ ...hello });
+        }}
+      />
+    );
   }
 
   const tabs: Tab[] = ['library'];
   if (partyMode === 'bar') tabs.push('menu', 'table');
   if (partyMode === 'bar' || tokensEnabled) tabs.push('tokens');
   tabs.push('folders', 'upload', 'help');
-  if (isAdmin || adminToken()) tabs.push('radio', 'admin');
 
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col overflow-x-hidden px-4 py-6 pb-28">
@@ -154,7 +172,6 @@ export function App() {
           }
         />
       ) : null}
-      <AdminLogin />
       <SponsorBar />
       <NowPlaying />
     </div>
@@ -410,7 +427,7 @@ function Folders() {
   );
 }
 
-function PartySettings() {
+export function PartySettings() {
   const { t } = useI18n();
   const [limit, setLimit] = useState('1');
   const [mode, setMode] = useState<PartyMode>('party');
@@ -418,6 +435,8 @@ function PartySettings() {
   const [https, setHttps] = useState(false);
   const [autoplay, setAutoplay] = useState<'off' | 'shuffle_library' | 'radio'>('off');
   const [guestsCanAdd, setGuestsCanAdd] = useState(true);
+  const [trustPc, setTrustPc] = useState(true);
+  const [needQr, setNeedQr] = useState(false);
   const [limitLocked, setLimitLocked] = useState(false);
   const [applyNow, setApplyNow] = useState(false);
   const [note, setNote] = useState('');
@@ -429,6 +448,8 @@ function PartySettings() {
       httpsEnabled: boolean;
       autoplayWhenEmpty: string;
       guestsCanQueue: boolean;
+      trustThisPc?: boolean;
+      requireQrToJoin?: boolean;
       limitLockedByEvent: boolean;
     }>('/api/admin/settings').then((settings) => {
       setMode(settings.partyMode);
@@ -441,6 +462,8 @@ function PartySettings() {
           : 'off',
       );
       setGuestsCanAdd(settings.guestsCanQueue);
+      setTrustPc(settings.trustThisPc !== false);
+      setNeedQr(Boolean(settings.requireQrToJoin));
       setLimitLocked(settings.limitLockedByEvent);
     }).catch(() => undefined);
   }, []);
@@ -466,6 +489,34 @@ function PartySettings() {
           });
         }} />
         {t('guestsCanAdd')}
+      </label>
+      <label className="flex min-h-12 items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={trustPc}
+          onChange={(event) => {
+            setTrustPc(event.target.checked);
+            void api('/api/admin/settings', {
+              method: 'PATCH',
+              body: JSON.stringify({ trustThisPc: event.target.checked }),
+            });
+          }}
+        />
+        {t('trustThisPc')}
+      </label>
+      <label className="flex min-h-12 items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={needQr}
+          onChange={(event) => {
+            setNeedQr(event.target.checked);
+            void api('/api/admin/settings', {
+              method: 'PATCH',
+              body: JSON.stringify({ requireQrToJoin: event.target.checked }),
+            });
+          }}
+        />
+        {t('requireQr')}
       </label>
       <div className="flex flex-wrap gap-2">
         <input className="w-24 rounded-lg bg-stone-900 px-2 py-2" value={limit} onChange={(event) => setLimit(event.target.value)} />
@@ -538,7 +589,7 @@ async function speakHere(setNote: (note: string) => void): Promise<void> {
   }
 }
 
-function OutputPanel() {
+export function OutputPanel() {
   const [devices, setDevices] = useState<{ name: string; description: string; handsFree: boolean }[]>([]);
   const [current, setCurrent] = useState('');
   const [note, setNote] = useState('');
@@ -609,7 +660,7 @@ function OutputPanel() {
   );
 }
 
-function AdminLibrary() {
+export function AdminLibrary() {
   const { t } = useI18n();
   const [roots, setRoots] = useState<LibraryRoot[]>([]);
   const [folder, setFolder] = useState('');
@@ -851,11 +902,21 @@ function Setup({ onDone }: { onDone: () => void }) {
   if (wifi) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
-        <h1 className="text-3xl font-semibold text-amber-100">{t('setupTitle')}</h1>
+        <BrandHeader title={t('setupTitle')} />
         <p>{t('setupWifi')}</p>
         <p className="break-all rounded-xl bg-stone-900 px-3 py-3">{wifi.url}</p>
         <div className="w-48 bg-white p-2" dangerouslySetInnerHTML={{ __html: wifi.qrSvg }} />
-        <button type="button" className="min-h-12 rounded-xl bg-amber-500 px-4 font-medium text-stone-950" onClick={onDone}>
+        <button
+          type="button"
+          className="min-h-12 rounded-xl bg-amber-500 px-4 font-medium text-stone-950"
+          onClick={() => {
+            if (localStorage.getItem('hj.adminToken')) {
+              location.assign('/host');
+              return;
+            }
+            onDone();
+          }}
+        >
           {t('setupContinue')}
         </button>
       </main>
@@ -865,18 +926,19 @@ function Setup({ onDone }: { onDone: () => void }) {
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
       <LanguageToggle />
-      <h1 className="text-3xl font-semibold text-amber-100">{t('setupTitle')}</h1>
+      <BrandHeader title={t('setupTitle')} />
       <p className="text-sm text-amber-100/70">{t('setupHint')}</p>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          void api<{ joinToken: string }>('/api/setup', {
+          void api<{ joinToken: string; adminToken?: string }>('/api/setup', {
             method: 'POST',
             body: JSON.stringify({ password, musicPath: musicPath || undefined, partyMode, venueName: venue || undefined }),
           })
             .then(async (result) => {
               sessionStorage.setItem('hj.joinToken', result.joinToken);
+              if (result.adminToken) storeAdminSession(result.adminToken);
               const tv = await api<{ joinUrl: string; qrSvg: string }>('/api/tv');
               setWifi({ url: tv.joinUrl, qrSvg: tv.qrSvg });
             })
@@ -919,195 +981,5 @@ function Setup({ onDone }: { onDone: () => void }) {
         </button>
       </form>
     </main>
-  );
-}
-
-function Join({ onDone }: { onDone: () => void }) {
-  const { t } = useI18n();
-  const params = new URLSearchParams(location.search);
-  const [mode, setMode] = useState<'signup' | 'login'>('signup');
-  const [joinToken, setJoinToken] = useState(params.get('t') || sessionStorage.getItem('hj.joinToken') || '');
-  const [username, setUsername] = useState('');
-  const [pin, setPin] = useState('');
-  const [pinAgain, setPinAgain] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const onHost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-
-  useEffect(() => {
-    if (joinToken || !onHost) return;
-    void api<{ joinUrl: string }>('/api/join-link')
-      .then((data) => {
-        const parsed = parseJoinUrl(data.joinUrl);
-        if (parsed?.joinToken) setJoinToken(parsed.joinToken);
-      })
-      .catch(() => undefined);
-  }, [joinToken, onHost]);
-
-  useEffect(() => {
-    if (!pending) return;
-    const timer = window.setInterval(() => {
-      void api<{ status: string }>('/api/join-status')
-        .then((data) => {
-          if (data.status === 'approved') onDone();
-        })
-        .catch(() => undefined);
-    }, 800);
-    return () => window.clearInterval(timer);
-  }, [pending, onDone]);
-
-  if (pending) {
-    return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
-        <h1 className="text-3xl font-semibold text-amber-100">{t('jukebox.pendingTitle')}</h1>
-        <p>{t('jukebox.pendingBody')}</p>
-        <p className="text-sm text-amber-100/70">{t('errors.notApproved')}</p>
-      </main>
-    );
-  }
-
-  return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
-      <LanguageToggle />
-      <h1 className="text-3xl font-semibold text-amber-100">{mode === 'signup' ? t('jukebox.signUp') : t('jukebox.logIn')}</h1>
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setError(null);
-          if (mode === 'signup' && pin !== pinAgain) {
-            setError(t('jukebox.pinAgain'));
-            return;
-          }
-          const path = mode === 'signup' ? '/api/account/signup' : '/api/account/login';
-          const body = mode === 'signup' ? { joinToken, username, pin } : { username, pin };
-          void api<{ userToken: string; user: { nickname: string }; status?: string }>(path, {
-            method: 'POST',
-            body: JSON.stringify(body),
-          })
-            .then((result) => {
-              localStorage.setItem('hj.userToken', result.userToken);
-              localStorage.setItem('hj.nickname', result.user.nickname);
-              if (result.status === 'pending') {
-                setPending(true);
-                return;
-              }
-              onDone();
-            })
-            .catch((err: unknown) => {
-              const text = err instanceof Error ? err.message : t('couldNotJoin');
-              setError(/isn't allowed|nije dopušteno/i.test(text) ? t('errors.nameBanned') : text);
-            });
-        }}
-      >
-        {mode === 'signup' ? (
-          onHost || joinToken ? (
-            <input
-              required
-              placeholder={t('joinCode')}
-              className="min-h-12 rounded-xl bg-stone-900 px-3"
-              value={joinToken}
-              onChange={(event) => setJoinToken(event.target.value)}
-            />
-          ) : (
-            <p className="rounded-xl bg-amber-950/60 px-3 py-3 text-sm text-amber-100">{t('scanQrHint')}</p>
-          )
-        ) : null}
-        <input
-          required
-          minLength={2}
-          maxLength={24}
-          autoComplete="username"
-          placeholder={t('jukebox.username')}
-          className="min-h-12 rounded-xl bg-stone-900 px-3"
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-        />
-        <input
-          required
-          inputMode="numeric"
-          pattern="\d{6}"
-          maxLength={6}
-          autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-          placeholder={t('jukebox.pin')}
-          className="min-h-12 rounded-xl bg-stone-900 px-3"
-          value={pin}
-          onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
-        />
-        {mode === 'signup' ? (
-          <input
-            required
-            inputMode="numeric"
-            pattern="\d{6}"
-            maxLength={6}
-            autoComplete="new-password"
-            placeholder={t('jukebox.pinAgain')}
-            className="min-h-12 rounded-xl bg-stone-900 px-3"
-            value={pinAgain}
-            onChange={(event) => setPinAgain(event.target.value.replace(/\D/g, '').slice(0, 6))}
-          />
-        ) : null}
-        {error ? <p className="text-sm text-red-200">{error}</p> : null}
-        <p className="text-sm text-amber-100/70">{mode === 'login' ? t('jukebox.forgotPin') : t('common.privacy')}</p>
-        <button type="submit" className="min-h-12 rounded-xl bg-amber-500 px-4 font-medium text-stone-950">
-          {mode === 'signup' ? t('jukebox.signUp') : t('jukebox.logIn')}
-        </button>
-      </form>
-      <button type="button" className="min-h-12 text-sm text-amber-100 underline" onClick={() => setMode(mode === 'signup' ? 'login' : 'signup')}>
-        {mode === 'signup' ? t('jukebox.haveAccount') : t('jukebox.newHere')}
-      </button>
-    </main>
-  );
-}
-
-function AdminLogin() {
-  const { t } = useI18n();
-  const isAdmin = useJukebox((state) => state.isAdmin);
-  const reconnect = useJukebox((state) => state.reconnect);
-  const [open, setOpen] = useState(false);
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const onHost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-  if (isAdmin || !onHost) return null;
-  return (
-    <div className="mt-4">
-      {open ? (
-        <form
-          className="flex flex-wrap gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void api<{ adminToken: string }>('/api/admin/login', {
-              method: 'POST',
-              body: JSON.stringify({ password }),
-            })
-              .then((result) => {
-                localStorage.setItem('hj.adminToken', result.adminToken);
-                localStorage.setItem('hj.staffToken', result.adminToken);
-                setOpen(false);
-                reconnect();
-              })
-              .catch((err: unknown) => setError(err instanceof Error ? err.message : t('loginFailed')));
-          }}
-        >
-          <input
-            type="password"
-            required
-            placeholder={t('adminPassword')}
-            className="rounded-xl bg-stone-900 px-3 py-2"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-          <button type="submit" className="rounded-xl bg-amber-500 px-3 py-2 text-stone-950">
-            {t('signIn')}
-          </button>
-        </form>
-      ) : (
-        <button type="button" className="text-sm text-amber-200/70" onClick={() => setOpen(true)}>
-          {t('admin')}
-        </button>
-      )}
-      <p className="mt-2 text-sm text-amber-100/70">{t('passwordFromEarlier')}</p>
-      {error ? <p className="text-sm text-red-200">{error}</p> : null}
-    </div>
   );
 }

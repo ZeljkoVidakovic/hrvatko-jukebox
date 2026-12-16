@@ -36,6 +36,7 @@ export function assertGuestPin(pin: string): void {
 export class AuthService {
   private readonly penalties = new Map<string, { fails: number; until: number }>();
   private readonly pinLimits = new RateLimit();
+  private readonly localCodes = new Map<string, { expiresAt: number }>();
   private names: { assertAllowed(nickname: string, actor?: string | null): void } | null = null;
 
   constructor(
@@ -52,11 +53,43 @@ export class AuthService {
     return !this.settings.raw('admin_password_hash');
   }
 
-  setup(password: string): { joinToken: string } {
+  adminUsername(): string {
+    return this.settings.raw('admin_username') || 'admin';
+  }
+
+  hasExistingData(): boolean {
+    if (this.settings.raw('admin_password_hash')) return true;
+    const users = this.db.prepare('SELECT count(*) AS n FROM users').get() as { n: number };
+    const roots = this.db.prepare('SELECT count(*) AS n FROM library_roots').get() as { n: number };
+    return users.n > 1 || roots.n > 0;
+  }
+
+  setup(
+    password: string,
+    ip: string,
+    userAgent: string | undefined,
+    username?: string,
+    passwordAgain?: string,
+  ): { joinToken: string; adminToken: string; expiresAt: number } {
+    if (passwordAgain != null && passwordAgain !== password) {
+      throw new HttpError(400, 'VALIDATION', 'The two passwords do not match');
+    }
     if (!this.setupRequired()) throw new HttpError(409, 'CONFLICT', 'Admin password is already set');
+    const name = (username ?? 'admin').normalize('NFC').trim() || 'admin';
+    this.settings.setRaw('admin_username', name);
     this.settings.setRaw('admin_password_hash', hashPassword(password));
-    this.audit.write(null, 'admin.setup', {});
-    return { joinToken: this.joinToken() };
+    this.audit.write(null, 'admin.setup', { username: name });
+    const session = this.createAdminSession(ip, userAgent);
+    return { joinToken: this.joinToken(), ...session };
+  }
+
+  wipeAccounts(): void {
+    this.db.prepare('DELETE FROM admin_sessions').run();
+    this.db.prepare('DELETE FROM staff_sessions').run();
+    this.db.prepare(`DELETE FROM staff WHERE role != 'owner'`).run();
+    this.db.prepare(`DELETE FROM users WHERE nickname != 'Host'`).run();
+    this.db.prepare(`DELETE FROM settings WHERE key IN ('admin_password_hash', 'admin_username')`).run();
+    this.audit.write(null, 'admin.wipe', {});
   }
 
   joinToken(): string {
@@ -67,7 +100,12 @@ export class AuthService {
     return row.join_token;
   }
 
-  login(password: string, ip: string, userAgent: string | undefined): { adminToken: string; expiresAt: number } {
+  login(
+    password: string,
+    ip: string,
+    userAgent: string | undefined,
+    username?: string,
+  ): { adminToken: string; expiresAt: number } {
     const loopback = isLoopback(ip);
     if (!loopback) {
       if (!this.settings.get('admin_lan_access')) {
@@ -81,14 +119,94 @@ export class AuthService {
       }
     }
     if (this.setupRequired()) throw new HttpError(409, 'SETUP_REQUIRED', 'Set an admin password on the host first');
+    const expected = this.adminUsername();
+    const given = (username ?? expected).normalize('NFC').trim();
     const stored = this.settings.raw('admin_password_hash');
-    const ok = stored ? verifyPassword(password, stored) : false;
+    const nameOk = given.localeCompare(expected, undefined, { sensitivity: 'accent' }) === 0;
+    const ok = Boolean(stored && nameOk && verifyPassword(password, stored));
     if (!ok) {
       if (!loopback) this.noteLoginFailure(ip);
       this.audit.write(ip, 'admin.login_failed', {});
-      throw new HttpError(401, 'UNAUTHORIZED', 'Wrong password');
+      throw new HttpError(401, 'UNAUTHORIZED', 'Admin login: wrong username or password');
     }
     if (!loopback) this.penalties.delete(ip);
+    return this.createAdminSession(ip, userAgent);
+  }
+
+  mintLocalOpen(loopbackOrigin: string): { code: string; url: string; expiresInSec: number } {
+    this.purgeLocalCodes();
+    const code = newSecret().token;
+    this.localCodes.set(code, { expiresAt: Date.now() + 60_000 });
+    const url = `${loopbackOrigin.replace(/\/$/, '')}/host?auto=${encodeURIComponent(code)}`;
+    return { code, url, expiresInSec: 60 };
+  }
+
+  redeemLocalOpen(code: string, ip: string, userAgent: string | undefined): { adminToken: string; expiresAt: number } {
+    this.purgeLocalCodes();
+    const row = this.localCodes.get(code);
+    this.localCodes.delete(code);
+    if (!isLoopback(ip)) {
+      throw new HttpError(403, 'FORBIDDEN', 'Open this page on the computer running Hrvatko Jukebox');
+    }
+    if (!row || row.expiresAt < Date.now()) {
+      throw new HttpError(401, 'UNAUTHORIZED', 'That sign-in link has expired. Use the tray → Open Admin.');
+    }
+    return this.createAdminSession(ip, userAgent);
+  }
+
+  localTrustedSession(ip: string, userAgent: string | undefined): { adminToken: string; expiresAt: number } {
+    if (this.setupRequired()) throw new HttpError(409, 'SETUP_REQUIRED', 'Set an admin password on the host first');
+    if (!this.settings.get('trust_this_pc')) {
+      throw new HttpError(401, 'UNAUTHORIZED', 'Trust this PC is off. Sign in with username and password.');
+    }
+    return this.createAdminSession(ip, userAgent);
+  }
+
+  listAdminAccounts(): { username: string }[] {
+    const extra = this.db
+      .prepare(`SELECT display_name FROM staff WHERE role IN ('owner', 'admin') AND active = 1`)
+      .all() as { display_name: string }[];
+    const names = new Set<string>([this.adminUsername()]);
+    for (const row of extra) names.add(row.display_name);
+    return [...names].map((username) => ({ username }));
+  }
+
+  resetAdminPassword(username: string, password: string): void {
+    if (username.normalize('NFC').trim().localeCompare(this.adminUsername(), undefined, { sensitivity: 'accent' }) !== 0) {
+      const staff = this.db
+        .prepare(`SELECT id FROM staff WHERE display_name = ? COLLATE NOCASE AND role IN ('owner', 'admin') AND active = 1`)
+        .get(username) as { id: string } | undefined;
+      if (!staff) throw new HttpError(404, 'NOT_FOUND', 'Admin not found');
+      this.db.prepare('UPDATE staff SET secret_hash = ? WHERE id = ?').run(hashPassword(password), staff.id);
+      this.db.prepare('DELETE FROM staff_sessions WHERE staff_id = ?').run(staff.id);
+      this.audit.write(null, 'admin.password_reset', { username });
+      return;
+    }
+    this.settings.setRaw('admin_password_hash', hashPassword(password));
+    this.db.prepare('DELETE FROM admin_sessions').run();
+    this.audit.write(null, 'admin.password_reset', { username: this.adminUsername() });
+  }
+
+  addAdmin(username: string, password: string): { username: string } {
+    const name = normalUsername(username);
+    if (name.localeCompare(this.adminUsername(), undefined, { sensitivity: 'accent' }) === 0) {
+      throw new HttpError(409, 'CONFLICT', 'That admin already exists');
+    }
+    const taken = this.db
+      .prepare(`SELECT id FROM staff WHERE display_name = ? COLLATE NOCASE AND active = 1`)
+      .get(name) as { id: string } | undefined;
+    if (taken) throw new HttpError(409, 'CONFLICT', 'That admin already exists');
+    const id = crypto.randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO staff(id, display_name, role, secret_hash, active, created_at) VALUES (?, ?, 'admin', ?, 1, ?)`,
+      )
+      .run(id, name, hashPassword(password), Date.now());
+    this.audit.write(null, 'admin.added', { username: name });
+    return { username: name };
+  }
+
+  private createAdminSession(ip: string, userAgent: string | undefined): { adminToken: string; expiresAt: number } {
     const secret = newSecret();
     const expiresAt = Date.now() + ADMIN_SESSION_MS;
     this.db
@@ -98,6 +216,13 @@ export class AuthService {
       .run(secret.hash, Date.now(), expiresAt, ip, userAgent ?? null);
     this.audit.write(ip, 'admin.login', {});
     return { adminToken: secret.token, expiresAt };
+  }
+
+  private purgeLocalCodes(): void {
+    const now = Date.now();
+    for (const [code, row] of this.localCodes) {
+      if (row.expiresAt < now) this.localCodes.delete(code);
+    }
   }
 
   logout(token: string | undefined): void {
@@ -165,14 +290,17 @@ export class AuthService {
     return row;
   }
 
-  signup(joinToken: string, username: string, pin: string, ip: string | undefined, userAgent: string | undefined): {
+  signup(joinToken: string | undefined, username: string, pin: string, ip: string | undefined, userAgent: string | undefined): {
     userToken: string;
     user: { id: string; nickname: string; username: string };
   } {
     if (this.settings.get('join_locked')) throw new HttpError(403, 'JOIN_LOCKED', 'Joining is locked');
+    const requireQr = this.settings.get('require_qr_to_join');
+    const token = joinToken?.trim() || (requireQr ? '' : this.joinToken());
+    if (!token) throw new HttpError(403, 'INVALID_TOKEN', 'Scan the QR code to join');
     const party = this.db
       .prepare(`SELECT id FROM parties WHERE status = 'active' AND join_token = ?`)
-      .get(joinToken) as { id: string } | undefined;
+      .get(token) as { id: string } | undefined;
     if (!party) throw new HttpError(403, 'INVALID_TOKEN', 'That join link is not valid');
     const name = normalUsername(username);
     this.names?.assertAllowed(name);
@@ -210,7 +338,7 @@ export class AuthService {
     if (!row?.pin_hash || !verifyPassword(pin, row.pin_hash)) {
       this.pinLimits.fail(key, 5 * 60 * 1000);
       this.pinLimits.fail(ipKey, 5 * 60 * 1000);
-      throw new HttpError(401, 'UNAUTHORIZED', 'Wrong username or PIN');
+      throw new HttpError(401, 'UNAUTHORIZED', 'Guest login: wrong username or PIN');
     }
     const secret = newSecret();
     this.db.prepare('UPDATE users SET token_hash = ?, last_seen_at = ?, last_ip = ? WHERE id = ?').run(secret.hash, Date.now(), ip, row.id);

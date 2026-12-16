@@ -3,6 +3,7 @@ import { LogOut } from 'lucide-react';
 import { useState } from 'react';
 import { Toaster, toast } from 'sonner';
 import { staffApi } from '../api';
+import { AppLogo } from '../brand';
 import { LanguageToggle, useI18n } from '../i18n';
 import { Button } from '../ui/button';
 import {
@@ -58,7 +59,10 @@ function Shell() {
   return (
     <main className="staff-shell mx-auto flex min-h-screen max-w-3xl flex-col gap-4 px-4 py-6">
       <header className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">{t('staff.title')}</h1>
+        <div className="flex items-center gap-3">
+          <AppLogo size={48} />
+          <h1 className="text-2xl font-semibold">{t('staff.title')}</h1>
+        </div>
         <div className="flex items-center gap-2">
           <LanguageToggle />
           <Button
@@ -127,6 +131,7 @@ function Login({ onDone }: { onDone: () => void }) {
   return (
     <main className="staff-shell mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
       <LanguageToggle />
+      <AppLogo />
       <h1 className="text-3xl font-semibold">{t('staff.title')}</h1>
       <p className="text-sm text-stone-300">{t('staff.pick')}</p>
       <div className="flex flex-wrap gap-2" role="listbox" aria-label={t('staff.id')}>

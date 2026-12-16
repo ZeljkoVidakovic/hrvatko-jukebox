@@ -51,9 +51,9 @@ describe('0.6.0 batch C', () => {
     apps.push(app);
     const session = await prepareHost(app);
     const admin = bearer(session.adminToken);
-    const host = await app.inject({ method: 'GET', url: '/host', headers: { host: '127.0.0.1' } });
-    expect(host.body).toContain('hrvatkojukebox');
-    expect(host.body).toContain('hrvatkojukebox.local');
+    const hello = await app.inject({ method: 'GET', url: '/api/hello', headers: { host: '127.0.0.1' } });
+    expect(hello.json().pcUrl).toContain('hrvatkojukebox');
+    expect(hello.json().mdnsUrl).toContain('hrvatkojukebox.local');
     await app.inject({ method: 'PATCH', url: '/api/admin/settings', headers: admin, payload: { castAppId: 'ABCD1234' } });
     const settings = await app.inject({ method: 'GET', url: '/api/admin/settings', headers: admin });
     expect(settings.json().castAppId).toBe('ABCD1234');

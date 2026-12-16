@@ -9,6 +9,15 @@ export const helloResponseSchema = z.object({
   setupRequired: z.boolean(),
   guestsCanQueue: z.boolean().optional(),
   tokensEnabled: z.boolean().optional(),
+  onHost: z.boolean().optional(),
+  requireQrToJoin: z.boolean().optional(),
+  trustThisPc: z.boolean().optional(),
+  hasExistingData: z.boolean().optional(),
+  theme: z.enum(['amber', 'ocean', 'forest', 'light']).optional(),
+  listenPort: z.number().int().optional(),
+  pcUrl: z.string().optional(),
+  mdnsUrl: z.string().optional(),
+  adminUsername: z.string().optional(),
 });
 
 export const joinBodySchema = z.object({
@@ -21,7 +30,12 @@ export const nicknameBodySchema = z.object({
 });
 
 export const loginBodySchema = z.object({
+  username: z.string().trim().min(1).max(24).optional(),
   password: z.string().min(1).max(200),
+});
+
+export const autoLoginBodySchema = z.object({
+  code: z.string().min(8).max(200),
 });
 
 export const passwordChangeSchema = z.object({
@@ -30,10 +44,13 @@ export const passwordChangeSchema = z.object({
 });
 
 export const setupBodySchema = z.object({
+  username: z.string().trim().min(1).max(24).optional(),
   password: z.string().min(8).max(200),
+  passwordAgain: z.string().min(8).max(200).optional(),
   musicPath: z.string().min(1).optional(),
   partyMode: z.enum(['personal', 'party', 'bar']).optional(),
   venueName: z.string().trim().min(1).max(80).optional(),
+  startFresh: z.boolean().optional(),
 });
 
 export const addQueueBodySchema = z.object({
@@ -148,6 +165,9 @@ export const settingsPatchSchema = z
     explicitFilter: z.boolean().optional(),
     guestsCanQueue: z.boolean().optional(),
     guestsCanSkip: z.boolean().optional(),
+    trustThisPc: z.boolean().optional(),
+    requireQrToJoin: z.boolean().optional(),
+    theme: z.enum(['amber', 'ocean', 'forest', 'light']).optional(),
   })
   .strict();
 

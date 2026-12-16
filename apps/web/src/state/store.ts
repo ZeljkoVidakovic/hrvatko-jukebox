@@ -1,6 +1,7 @@
-import type { PartyMode, PlaybackView, QueueItemView, QuotaView } from '@hrvatko-jukebox/shared';
+import type { PartyMode, PlaybackView, QueueItemView, QuotaView, UiTheme } from '@hrvatko-jukebox/shared';
 import { create } from 'zustand';
-import { adminToken, api, apiBase, userToken } from '../api';
+import { adminToken, api, apiBase, onAdminSurface, userToken } from '../api';
+import { applyTheme } from '../brand';
 
 interface JukeboxState {
   rev: number;
@@ -40,7 +41,7 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
   nowPlaying: null,
   playback: null,
   connected: false,
-  isAdmin: Boolean(adminToken()),
+  isAdmin: Boolean(adminToken()) && onAdminSurface(),
   quota: null,
   radioMode: 'queue',
   radioName: null,
@@ -57,9 +58,10 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
     socket = new WebSocket(`${proto}://${target.host}/ws`);
     socket.onopen = () => {
       reconnectAttempt = 0;
-      set({ connected: true, isAdmin: Boolean(adminToken()) });
+      const admin = onAdminSurface() ? adminToken() : null;
+      set({ connected: true, isAdmin: Boolean(admin) });
       socket?.send(
-        JSON.stringify({ type: 'auth', userToken: userToken(), adminToken: adminToken() }),
+        JSON.stringify({ type: 'auth', userToken: userToken(), adminToken: admin }),
       );
     };
     socket.onclose = (event) => {
@@ -86,6 +88,7 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
           partyMode?: PartyMode;
           guestsCanQueue?: boolean;
           tokensEnabled?: boolean;
+          theme?: UiTheme;
         };
         mode?: 'queue' | 'radio';
         name?: string | null;
@@ -125,6 +128,7 @@ export const useJukebox = create<JukeboxState>((set, get) => ({
       if (message.settingsPublic && message.settingsPublic.tokensEnabled != null) {
         set({ tokensEnabled: message.settingsPublic.tokensEnabled });
       }
+      if (message.settingsPublic?.theme) applyTheme(message.settingsPublic.theme);
     };
   },
   reconnect: () => {
